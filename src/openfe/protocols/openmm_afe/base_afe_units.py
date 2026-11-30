@@ -1992,7 +1992,7 @@ class ComplexTrajectoryAnalysisMixin:
                 prot_rmsd2d = Protein2DRMSD(prot).run(step=skip)
                 analysis_data["protein_2D_RMSD"].append(prot_rmsd2d.results.rmsd2d)
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol).run(step=skip)
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             lig_drift = LigandCOMDrift(lig).run(step=skip)
@@ -2056,7 +2056,7 @@ class LigandTrajectoryAnalysisMixin:
             lig = universe.atoms[ligand_indices]
             apply_ligand_alignment_transformations(universe, ligand=lig)
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol).run(step=skip)
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
         # Assign time based on the final state's universe

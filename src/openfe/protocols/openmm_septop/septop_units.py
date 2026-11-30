@@ -1325,7 +1325,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
                 lig = universe.atoms[indices]
                 apply_ligand_alignment_transformations(universe, ligand=lig)
 
-                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol).run(step=skip)
+                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
                 per_state_data[f"{label}_RMSD"].append(lig_rmsd.results.rmsd)
 
                 if time_ps is None:
@@ -1412,7 +1412,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                 ("ligand_A", lig_A, rdmol_A),
                 ("ligand_B", lig_B, rdmol_B),
             ]:
-                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol).run(step=skip)
+                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
                 per_state_data[f"{label}_RMSD"].append(lig_rmsd.results.rmsd)
 
                 lig_drift = LigandCOMDrift(lig).run(step=skip)
