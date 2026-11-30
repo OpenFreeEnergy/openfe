@@ -344,6 +344,9 @@ class WarehouseBaseClass:
             # don't duplicate objects in memory depends on the fact that
             # `key_decode_dependencies` gets keyencoded objects from a cache
             # (they are cached on creation).
+            if key in registry:
+                return registry[key]
+
             store = self._get_store_for_key(key=key)
 
             with store.load_stream(key) as f:
