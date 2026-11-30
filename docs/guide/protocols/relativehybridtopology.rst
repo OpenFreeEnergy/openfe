@@ -109,7 +109,7 @@ linearly between their state A and state B values, so the choice of ``lambda_fun
 .. note:: We recommend the ``default`` option as it has been extensively tested and validated in protocol benchmarking.
          ``namd`` and ``quarters`` are provided for users who want to explore alternative alchemical pathways, but they have not been benchmarked to the same extent.
          If you do change the function, it is good practice to check the overlap between neighboring windows
-         (see :ref:`multistate_analysis`, :ref:`health_exchange`, and, if needed, increase ``lambda_windows``.
+         (see :ref:`multistate_analysis`, :ref:`health_exchange`), and, if needed, increase ``lambda_windows``.
 
 The choice of lambda function can be configured via the protocol settings, for example:
 
