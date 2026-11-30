@@ -81,6 +81,7 @@ class WarehouseBaseClass:
         if not isinstance(name, str) or len(name) == 0:
             raise ValueError("Warehouse name must be a string.")
         self.name = name
+        self._local_registry: dict[GufeKey, GufeTokenizable] = {}
 
     def __eq__(self, other):
         return isinstance(other, self.__class__) and self.stores == other.stores
@@ -235,8 +236,7 @@ class WarehouseBaseClass:
             True if the object exists, False otherwise.
 
         """
-        # TODO: resolve type checking
-        return any(key in store for store in self.stores.values())  # type: ignore
+        return any(key in store for store in self.stores.values())
 
     def _get_store_for_key(self, key: GufeKey) -> ExternalStorage:
         """Function to find the store in which a gufe key is stored in.
@@ -323,8 +323,6 @@ class WarehouseBaseClass:
 
         """
 
-        registry: dict[GufeKey, GufeTokenizable] = {}
-
         def recursive_build_object_cache(key: GufeKey) -> GufeTokenizable:
             """DFS to rebuild object hierarchy.
 
@@ -344,8 +342,9 @@ class WarehouseBaseClass:
             # don't duplicate objects in memory depends on the fact that
             # `key_decode_dependencies` gets keyencoded objects from a cache
             # (they are cached on creation).
-            if key in registry:
-                return registry[key]
+
+            if key in self._local_registry:
+                return self._local_registry[key]
 
             store = self._get_store_for_key(key=key)
 
@@ -375,9 +374,9 @@ class WarehouseBaseClass:
                 # objects that contain other gufe objects need be walked to
                 # replace everything
             else:
-                obj = key_decode_dependencies(dct, registry)
+                obj = key_decode_dependencies(dct, self._local_registry)
             #
-            registry[obj.key] = obj
+            self._local_registry[obj.key] = obj
             return obj
 
         return recursive_build_object_cache(gufe_key)
