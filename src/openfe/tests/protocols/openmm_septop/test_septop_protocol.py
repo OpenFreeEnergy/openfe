@@ -870,6 +870,7 @@ def test_dry_run_solv_user_charges_benzene_toluene(
         c = ensure_quantity(offsets[2], "openff")
         assert pytest.approx(c) == toluene_charge[inx]
 
+
 def _get_nonbonded_force(system):
     forces = [f for f in system.getForces() if isinstance(f, NonbondedForce)]
     assert len(forces) == 1
@@ -878,16 +879,15 @@ def _get_nonbonded_force(system):
 
 def _effective_charges(nbf, lambdas=None):
     """Return particle charges, including global parameter offsets."""
-    charges = np.array([
-        nbf.getParticleParameters(i)[0].value_in_unit(
-            openmm.unit.elementary_charge
-        )
-        for i in range(nbf.getNumParticles())
-    ])
+    charges = np.array(
+        [
+            nbf.getParticleParameters(i)[0].value_in_unit(openmm.unit.elementary_charge)
+            for i in range(nbf.getNumParticles())
+        ]
+    )
 
     parameters = {
-        nbf.getGlobalParameterName(i):
-        nbf.getGlobalParameterDefaultValue(i)
+        nbf.getGlobalParameterName(i): nbf.getGlobalParameterDefaultValue(i)
         for i in range(nbf.getNumGlobalParameters())
     }
 
@@ -897,9 +897,7 @@ def _effective_charges(nbf, lambdas=None):
 
     for i in range(nbf.getNumParticleParameterOffsets()):
         name, idx, dq, _, _ = nbf.getParticleParameterOffset(i)
-        charges[idx] += parameters[name] * dq.value_in_unit(
-            openmm.unit.elementary_charge
-        )
+        charges[idx] += parameters[name] * dq.value_in_unit(openmm.unit.elementary_charge)
 
     return charges
 
@@ -923,12 +921,12 @@ def test_dry_run_protocol_charges_benzene_toluene(
     s.forcefield_settings.small_molecule_forcefield = "openff-2.2.1"
     s.partial_charge_settings.partial_charge_method = "nagl"
     s.partial_charge_settings.off_toolkit_backend = "rdkit"
-    s.partial_charge_settings.nagl_model = ("openff-gnn-am1bcc-1.0.0.pt")
+    s.partial_charge_settings.nagl_model = "openff-gnn-am1bcc-1.0.0.pt"
 
     benzene = benzene_modifications_uncharged["benzene"]
     toluene = benzene_modifications_uncharged["toluene"]
 
-    ligand_a, ligand_b = ((toluene, benzene) if reverse else (benzene, toluene))
+    ligand_a, ligand_b = (toluene, benzene) if reverse else (benzene, toluene)
 
     # Independently generate the expected charges.
     expected = []
@@ -950,11 +948,13 @@ def test_dry_run_protocol_charges_benzene_toluene(
     expected_a, expected_b = expected
 
     state_a, state_b = (
-        ChemicalSystem({
-            "ligand": ligand,
-            "protein": T4_protein_component,
-            "solvent": SolventComponent(),
-        })
+        ChemicalSystem(
+            {
+                "ligand": ligand,
+                "protein": T4_protein_component,
+                "solvent": SolventComponent(),
+            }
+        )
         for ligand in (ligand_a, ligand_b)
     )
 
@@ -972,11 +972,17 @@ def test_dry_run_protocol_charges_benzene_toluene(
     system_charges = _effective_charges(system_nbf)
 
     assert_allclose(
-        system_charges[idx_a], expected_a, atol=1e-6, rtol=0,
+        system_charges[idx_a],
+        expected_a,
+        atol=1e-6,
+        rtol=0,
         err_msg=f"{unit_type.__name__}: system_AB ligand A",
     )
     assert_allclose(
-        system_charges[idx_b], expected_b, atol=1e-6, rtol=0,
+        system_charges[idx_b],
+        expected_b,
+        atol=1e-6,
+        rtol=0,
         err_msg=f"{unit_type.__name__}: system_AB ligand B",
     )
 
@@ -985,33 +991,51 @@ def test_dry_run_protocol_charges_benzene_toluene(
     for stage in ("alchem_system", "alchem_restrained_system"):
         nbf = _get_nonbonded_force(results[stage])
 
-        charges_a = _effective_charges(nbf, {
-            "lambda_electrostatics_A": 1.0,
-            "lambda_electrostatics_B": 0.0,
-        })
+        charges_a = _effective_charges(
+            nbf,
+            {
+                "lambda_electrostatics_A": 1.0,
+                "lambda_electrostatics_B": 0.0,
+            },
+        )
 
-        charges_b = _effective_charges(nbf, {
-            "lambda_electrostatics_A": 0.0,
-            "lambda_electrostatics_B": 1.0,
-        })
+        charges_b = _effective_charges(
+            nbf,
+            {
+                "lambda_electrostatics_A": 0.0,
+                "lambda_electrostatics_B": 1.0,
+            },
+        )
 
         # Endpoint A: A charged, B decoupled.
         assert_allclose(
-            charges_a[idx_a], expected_a, atol=1e-6, rtol=0,
+            charges_a[idx_a],
+            expected_a,
+            atol=1e-6,
+            rtol=0,
             err_msg=f"{unit_type.__name__}: {stage} A coupled",
         )
         assert_allclose(
-            charges_a[idx_b], 0.0, atol=1e-6, rtol=0,
+            charges_a[idx_b],
+            0.0,
+            atol=1e-6,
+            rtol=0,
             err_msg=f"{unit_type.__name__}: {stage} B decoupled",
         )
 
         # Endpoint B: B charged, A decoupled.
         assert_allclose(
-            charges_b[idx_b], expected_b, atol=1e-6, rtol=0,
+            charges_b[idx_b],
+            expected_b,
+            atol=1e-6,
+            rtol=0,
             err_msg=f"{unit_type.__name__}: {stage} B coupled",
         )
         assert_allclose(
-            charges_b[idx_a], 0.0, atol=1e-6, rtol=0,
+            charges_b[idx_a],
+            0.0,
+            atol=1e-6,
+            rtol=0,
             err_msg=f"{unit_type.__name__}: {stage} A decoupled",
         )
 
