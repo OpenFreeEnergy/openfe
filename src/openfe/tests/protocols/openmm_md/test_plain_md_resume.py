@@ -22,8 +22,8 @@ from openfe.protocols.openmm_md.plain_md_methods import (
     PlainMDSimulationUnit,
 )
 from openfe.protocols.openmm_utils import serialization
-from openfe.protocols.openmm_utils.equilibration_stages import get_stage_progress
 from openfe.protocols.openmm_utils.base_equilibration import EquilibrationInput
+from openfe.protocols.openmm_utils.equilibration_stages import get_stage_progress
 
 from ...conftest import HAS_INTERNET
 
