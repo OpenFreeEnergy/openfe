@@ -509,24 +509,6 @@ class PlainMDUnitMixin:
         )
 
     @staticmethod
-    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
-        """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
-        return [
-            EquilibrationStage(
-                name="NVT",
-                steps=equil_steps_nvt,
-                barostat=False,
-                reinitialize_velocities=True,
-            ),
-            EquilibrationStage(
-                name="NPT",
-                steps=equil_steps_npt,
-                barostat=True,
-                reinitialize_velocities=True,
-            ),
-        ]
-
-    @staticmethod
     def _create_simulation(
         *,
         system: openmm.System,
@@ -1116,8 +1098,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         }
 
     @staticmethod
-    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[
-        EquilibrationStage]:
+    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
         """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
         return [
             EquilibrationStage(
