@@ -44,7 +44,7 @@ def update_task_db_main(
     │ MultiStateAnalysisUnit-72c… │ BLOCKED          │ NaT                 │ 0     │ 3         │
     └─────────────────────────────┴──────────────────┴─────────────────────┴───────┴───────────┘
 
-    >>> openfe update-task-db task.db --max-tries=6
+    >>> openfe update-task-db --task-db task.db --max-tries=6
     ┌─────────────────────────────┬──────────────────┬─────────────────────┬───────┬───────────┐
     │ task_id                     │ status           │ last_modified       │ tries │ max_tries │
     ├─────────────────────────────┼──────────────────┼─────────────────────┼───────┼───────────┤
@@ -66,13 +66,13 @@ def update_task_db_main(
     write(f"Setting max_tries={max_tries} for all eligible tasks.")
     from exorcist import TaskStatusDB
 
-    from openfe.orchestration import get_status_summary_df, update_max_tries
+    from openfe.orchestration import update_max_tries
 
     task_db = TaskStatusDB.from_filename(task_db_path)
 
     update_max_tries(task_db, max_tries)
     write(
-        "For a for a summary of the current task status db, use:\n\t"
+        "For a summary of the current task status db, use:\n\t"
         + f"openfe status --task-db {task_db_path} --summary",
     )
 
@@ -100,7 +100,7 @@ def update_task_db_main(
 def update_task_db(task_db: Path, max_tries: int):
     """Update the 'max_tries' column for applicable tasks.
 
-    COMPLETED tasks and tasks with tries > the input 'max-tries' will not be updated.
+    COMPLETED tasks and tasks with tries >= the input 'max-tries' will not be updated.
 
     If a task with status=TOO_MANY_RETRIES has `max_tries` increased, its status will be updated to 'AVAILABLE'.
 
