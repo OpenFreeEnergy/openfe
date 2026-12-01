@@ -179,14 +179,20 @@ class MultistateEquilFEAnalysis:
         self._equil_iters = float(self.analyzer.n_equilibration_iterations)
         self._prod_iters = float(self.analyzer._equilibration_data[2])
 
-        # Gather estimate of free energy
-        self._free_energy, self._free_energy_err = self.get_equil_free_energy()
+        # Build MBAR and extract free energies and bootstrap errors from decorrelated unbiased samples
+        mbar = self._build_mbar(
+            self.analyzer._unbiased_decorrelated_u_ln,
+            self.analyzer._unbiased_decorrelated_N_l,
+            1000,
+        )
+        self._free_energy, self._free_energy_err = self._end_state_free_energy(
+            mbar, self.analyzer.kT, 1000, self.units
+        )
+        # Gather the overlap matrix
+        self._overlap_matrix = mbar.compute_overlap()
 
         # forward and reverse analysis
         self._forward_reverse = self.get_forward_and_reverse_analysis(forward_reverse_samples)
-
-        # Gather overlap matrix
-        self._overlap_matrix = self.get_overlap_matrix()
 
         # Gather exchange transition matrix
         # Note we only generate these for replica exchange calculations
@@ -234,53 +240,50 @@ class MultistateEquilFEAnalysis:
         * Allow folks to pass in extra options for bootstrapping etc..
         * Add standard test against analyzer.get_free_energy()
         """
+        mbar = MultistateEquilFEAnalysis._build_mbar(u_ln, N_l, bootstraps)
+        return MultistateEquilFEAnalysis._end_state_free_energy(
+            mbar, analyzer.kT, bootstraps, return_units
+        )
+
+    @staticmethod
+    def _build_mbar(u_ln: npt.NDArray, N_l: npt.NDArray, bootstraps: int):
+        """
+        Helper method to solve MBAR for the given energies.
+        """
         # pymbar has some side effects when imported so we only import it right when we
         # need it
         from pymbar import MBAR
 
-        mbar = MBAR(
+        return MBAR(
             u_ln,
             N_l,
             solver_protocol="robust",
             n_bootstraps=bootstraps,
             bootstrap_solver_protocol="robust",
         )
-        if bootstraps > 0:
-            uncertainty_method = "bootstrap"
-        else:
-            uncertainty_method = None
+
+    @staticmethod
+    def _end_state_free_energy(
+        mbar,
+        kT,
+        bootstraps: int,
+        return_units: Quantity,
+    ) -> tuple[Quantity, Quantity]:
+        """
+        Helper method to extract the end state free energy difference and
+        its error from an already solved MBAR object.
+        """
+        uncertainty_method = "bootstrap" if bootstraps > 0 else None
 
         r = mbar.compute_free_energy_differences(
             compute_uncertainty=True,
             uncertainty_method=uncertainty_method,
         )
 
-        DF_ij = r["Delta_f"]
-        dDF_ij = r["dDelta_f"]
-
-        DG = DF_ij[0, -1] * analyzer.kT
-        dDG = dDF_ij[0, -1] * analyzer.kT
+        DG = r["Delta_f"][0, -1] * kT
+        dDG = r["dDelta_f"][0, -1] * kT
 
         return (from_openmm(DG).to(return_units), from_openmm(dDG).to(return_units))
-
-    def get_equil_free_energy(self) -> tuple[Quantity, Quantity]:
-        """
-        Extract unbiased and uncorrelated estimates of the free energy
-        and the associated error from a MultiStateSamplerAnalyzer object.
-
-        Returns
-        -------
-        DG : openff.units.Quantity
-          The free energy difference between the end states.
-        dDG : openff.units.Quantity
-          The MBAR error for the free energy difference estimate.
-        """
-        u_ln_decorr = self.analyzer._unbiased_decorrelated_u_ln
-        N_l_decorr = self.analyzer._unbiased_decorrelated_N_l
-
-        DG, dDG = self._get_free_energy(self.analyzer, u_ln_decorr, N_l_decorr, 1000, self.units)
-
-        return DG, dDG
 
     @staticmethod
     def _get_ukln_from_uln(
@@ -528,22 +531,6 @@ class MultistateEquilFEAnalysis:
             return None
 
         return forward_reverse
-
-    def get_overlap_matrix(self) -> dict[str, npt.NDArray]:
-        """
-        Generate an overlap matrix across lambda states.
-
-        Return
-        ------
-        overlap_matrix : dict[str, npt.NDArray]
-          A dictionary containing the following keys:
-            * ``scalar``: One minus the largest nontrivial eigenvalue
-            * ``eigenvalues``: The sorted (descending) eigenvalues of the
-              overlap matrix
-            * ``matrix``: Estimated overlap matrix of observing a sample from
-              state i in state j
-        """
-        return self.analyzer.mbar.compute_overlap()
 
     def get_exchanges(self) -> dict[str, npt.NDArray]:
         """
