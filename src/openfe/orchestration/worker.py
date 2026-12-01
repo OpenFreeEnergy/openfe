@@ -157,7 +157,7 @@ class Worker:
 
         return results
 
-    def _checkout_task(self) -> tuple[TaskStatusDB, str] | None:
+    def _checkout_task(self) -> tuple[TaskStatusDB, str | None]:
         """Load this Warehouse's task_db and attempt to check out one available task.
         If no tasks are available, return None.
 
