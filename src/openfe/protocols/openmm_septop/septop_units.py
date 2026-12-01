@@ -17,7 +17,6 @@ import pathlib
 from typing import Any
 
 import MDAnalysis as mda
-from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 import mdtraj as md
 import netCDF4 as nc
 import numpy as np
@@ -31,6 +30,7 @@ from gufe import (
 )
 from gufe.settings import SettingsBaseModel
 from MDAnalysis.coordinates.memory import MemoryReader
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 from openfe_analysis.rmsd import (
     LigandCOMDrift,
     Protein2DRMSD,
