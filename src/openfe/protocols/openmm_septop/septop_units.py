@@ -17,6 +17,7 @@ import pathlib
 from typing import Any
 
 import MDAnalysis as mda
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 import mdtraj as md
 import netCDF4 as nc
 import numpy as np
@@ -1404,8 +1405,13 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         host = u_top.select_atoms(protein_selection)
         if not host:
             raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
-        host_atoms = host.residues.atoms
-        host_atoms.guess_bonds()
+
+        # Unknown element types (e.g. FE, MN) would otherwise raise a ValueError
+        vdwradii = dict(MDA_VDWRADII)
+        for atom_type in set(host.residues.atoms.types):
+            vdwradii.setdefault(atom_type, 1.5)
+        host.residues.atoms.guess_bonds(vdwradii)
+
         host_indices = host.indices
 
         for state_idx in range(n_lambda):

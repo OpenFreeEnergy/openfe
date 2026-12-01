@@ -38,6 +38,7 @@ from gufe import (
 )
 from gufe.components import Component
 from gufe.protocols.errors import ProtocolUnitExecutionError
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 from openfe_analysis.rmsd import (
     LigandCOMDrift,
     Protein2DRMSD,
@@ -1987,7 +1988,12 @@ class ComplexTrajectoryAnalysisMixin:
         if not host:
             raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
 
-        host.residues.atoms.guess_bonds()
+        # Unknown element types would otherwise raise a ValueError
+        vdwradii = dict(MDA_VDWRADII)
+        for atom_type in set(host.residues.atoms.types):
+            vdwradii.setdefault(atom_type, 1.5)
+        host.residues.atoms.guess_bonds(vdwradii)
+
         host_indices = host.indices
         time_ps: np.ndarray | None = None
         for state_idx in range(n_lambda):
