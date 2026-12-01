@@ -7,7 +7,7 @@ import pytest
 
 from openfe.protocols.openmm_utils.base_equilibration import (
     BaseEquilibrationUnit,
-    EquilibrationEntry,
+    EquilibrationInput,
 )
 
 
@@ -51,7 +51,7 @@ class RecordingUnit:
 
 def _inputs(n=1):
     return [
-        EquilibrationEntry(
+        EquilibrationInput(
             index=i,
             state=i,
             system=object(),
@@ -139,7 +139,7 @@ def test_empty_inputs_are_rejected(tmp_path):
 
     with pytest.raises(
         ValueError,
-        match="At least one equilibration entry is required",
+        match="At least one equilibration input is required",
     ):
         unit.run(
             equilibration_inputs=[],
@@ -160,7 +160,7 @@ def test_duplicate_indices_are_rejected(tmp_path):
 
     with pytest.raises(
         ValueError,
-        match="Equilibration entry indices must be unique",
+        match="Equilibration input indices must be unique",
     ):
         unit.run(
             equilibration_inputs=[entry, entry],
