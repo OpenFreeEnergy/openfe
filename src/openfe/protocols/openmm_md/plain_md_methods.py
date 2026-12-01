@@ -1116,8 +1116,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         }
 
     @staticmethod
-    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[
-        EquilibrationStage]:
+    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
         """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
         return [
             EquilibrationStage(
