@@ -471,25 +471,6 @@ class PlainMDUnitMixin:
         )
 
     @staticmethod
-    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[
-        EquilibrationStage]:
-        """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
-        return [
-            EquilibrationStage(
-                name="NVT",
-                steps=equil_steps_nvt,
-                barostat=False,
-                reinitialize_velocities=True,
-            ),
-            EquilibrationStage(
-                name="NPT",
-                steps=equil_steps_npt,
-                barostat=True,
-                reinitialize_velocities=True,
-            ),
-        ]
-
-    @staticmethod
     def _create_simulation(
         *,
         system: openmm.System,
@@ -557,6 +538,44 @@ class PlainMDUnitMixin:
         state = simulation.context.getState(getPositions=True, getVelocities=True)
         with open(state_path, "w") as f:
             f.write(openmm.XmlSerializer.serialize(state))
+
+    @staticmethod
+    def _get_remaining_steps(
+        current_step_count: int,
+        equil_steps_nvt: int,
+        equil_steps_npt: int,
+        prod_steps: int,
+    ) -> tuple[int, int, int, bool]:
+        """
+        Work out the remaining steps for each phase of the simulation based on the current step count,
+        and determine if production has already started.
+
+        Returns
+        -------
+        equil_steps_nvt : int
+            The number of nvt steps left to run
+        equil_steps_npt : int
+            The number of npt steps left to run
+        prod_steps : int
+            The number of production steps left to run
+        production_started : bool
+            Whether the production phase has already started or not
+        """
+        nvt_end = equil_steps_nvt
+        npt_end = equil_steps_nvt + equil_steps_npt
+        prod_end = equil_steps_nvt + equil_steps_npt + prod_steps
+
+        if npt_end < current_step_count <= prod_end:
+            # In the production phase
+            return 0, 0, prod_end - current_step_count, True
+
+        elif nvt_end < current_step_count <= npt_end:
+            # In the NPT equilibration phase
+            return 0, npt_end - current_step_count, prod_steps, False
+
+        else:
+            # In the NVT equilibration phase
+            return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
 
     @staticmethod
     def _run_MD(
@@ -1079,25 +1098,23 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         }
 
     @staticmethod
-    def _get_remaining_equilibration_steps(
-        *, current_step_count: int, equil_steps_nvt: int, equil_steps_npt: int
-    ) -> tuple[int, int]:
-        """Return NVT and NPT steps left from an equilibration checkpoint.
-
-        Step counts are absolute across the two dynamics phases; minimization
-        does not increment the OpenMM step count. Checkpoints from production
-        are not valid equilibration checkpoints.
-        """
-        nvt_end = equil_steps_nvt
-        npt_end = nvt_end + equil_steps_npt
-        if current_step_count < 0 or current_step_count > npt_end:
-            raise ValueError(
-                "Checkpoint step count is outside the equilibration interval: "
-                f"step={current_step_count}, equilibration_end_step={npt_end}"
-            )
-        nvt_remaining = max(0, nvt_end - current_step_count)
-        npt_remaining = npt_end - max(nvt_end, current_step_count)
-        return nvt_remaining, npt_remaining
+    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[
+        EquilibrationStage]:
+        """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
+        return [
+            EquilibrationStage(
+                name="NVT",
+                steps=equil_steps_nvt,
+                barostat=False,
+                reinitialize_velocities=True,
+            ),
+            EquilibrationStage(
+                name="NPT",
+                steps=equil_steps_npt,
+                barostat=True,
+                reinitialize_velocities=True,
+            ),
+        ]
 
     def _equilibrate_state(
         self,
@@ -1236,9 +1253,9 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
     Run production MD from the State written by PlainMDEquilibrationUnit.
 
     Setup supplies the original serialized System and full topology. Equilibration
-    supplies a portable XML State with coordinates, box, velocities, simulation
-    time/step count, and Context/integrator parameters. Both stages must use
-    compatible OpenMM Systems for ``Simulation.loadState`` to succeed.
+    supplies a portable XML State with coordinates, box, velocities and simulation
+    time/step count, but no Context or integrator parameters, so the State loads
+    into the setup System even if equilibration used extra forces.
 
     Checkpoint files in this unit's shared directory cover *production only*.
     """
