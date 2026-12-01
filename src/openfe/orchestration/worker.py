@@ -238,6 +238,7 @@ class Worker:
             # TODO: we may need to end up handling namespacing on the warehouse side for tokenizables
             self.warehouse.store_results_tokenizable(result)
             self._store_result_index(result)
+
             db.mark_task_completed(taskid, success=result.ok())
         except Exception:
             db.mark_task_completed(taskid, success=False)
