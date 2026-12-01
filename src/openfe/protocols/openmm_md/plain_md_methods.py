@@ -436,6 +436,44 @@ class PlainMDUnitMixin:
             )
 
     @staticmethod
+    def _get_remaining_steps(
+        current_step_count: int,
+        equil_steps_nvt: int,
+        equil_steps_npt: int,
+        prod_steps: int,
+    ) -> tuple[int, int, int, bool]:
+        """
+        Work out the remaining steps for each phase of the simulation based on the current step count,
+        and determine if production has already started.
+
+        Returns
+        -------
+        equil_steps_nvt : int
+            The number of nvt steps left to run
+        equil_steps_npt : int
+            The number of npt steps left to run
+        prod_steps : int
+            The number of production steps left to run
+        production_started : bool
+            Whether the production phase has already started or not
+        """
+        nvt_end = equil_steps_nvt
+        npt_end = equil_steps_nvt + equil_steps_npt
+        prod_end = equil_steps_nvt + equil_steps_npt + prod_steps
+
+        if npt_end < current_step_count <= prod_end:
+            # In the production phase
+            return 0, 0, prod_end - current_step_count, True
+
+        elif nvt_end < current_step_count <= npt_end:
+            # In the NPT equilibration phase
+            return 0, npt_end - current_step_count, prod_steps, False
+
+        else:
+            # In the NVT equilibration phase
+            return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
+
+    @staticmethod
     def _run_stage(
         *,
         simulation: openmm.app.Simulation,
@@ -556,44 +594,6 @@ class PlainMDUnitMixin:
         state = simulation.context.getState(getPositions=True, getVelocities=True)
         with open(state_path, "w") as f:
             f.write(openmm.XmlSerializer.serialize(state))
-
-    @staticmethod
-    def _get_remaining_steps(
-        current_step_count: int,
-        equil_steps_nvt: int,
-        equil_steps_npt: int,
-        prod_steps: int,
-    ) -> tuple[int, int, int, bool]:
-        """
-        Work out the remaining steps for each phase of the simulation based on the current step count,
-        and determine if production has already started.
-
-        Returns
-        -------
-        equil_steps_nvt : int
-            The number of nvt steps left to run
-        equil_steps_npt : int
-            The number of npt steps left to run
-        prod_steps : int
-            The number of production steps left to run
-        production_started : bool
-            Whether the production phase has already started or not
-        """
-        nvt_end = equil_steps_nvt
-        npt_end = equil_steps_nvt + equil_steps_npt
-        prod_end = equil_steps_nvt + equil_steps_npt + prod_steps
-
-        if npt_end < current_step_count <= prod_end:
-            # In the production phase
-            return 0, 0, prod_end - current_step_count, True
-
-        elif nvt_end < current_step_count <= npt_end:
-            # In the NPT equilibration phase
-            return 0, npt_end - current_step_count, prod_steps, False
-
-        else:
-            # In the NVT equilibration phase
-            return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
 
     @staticmethod
     def _run_MD(
