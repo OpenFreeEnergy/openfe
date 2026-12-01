@@ -17,6 +17,7 @@ TODO
 
 import abc
 import copy
+import gc
 import logging
 import pathlib
 from typing import Any
@@ -1629,7 +1630,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Analyze a trajectory.
@@ -1646,7 +1647,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Optional MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1940,7 +1941,7 @@ class ComplexTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run trajectory analysis for the complex phase.
@@ -1957,7 +1958,7 @@ class ComplexTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -2012,6 +2013,7 @@ class ComplexTrajectoryAnalysisMixin:
             analysis_data["ligand_COM_drift"].append(lig_drift.results.com_drift)
 
             del universe, prot, lig, prot_rmsd2d, lig_rmsd, lig_drift
+            gc.collect()
 
         return analysis_data, time_ps
 
@@ -2029,7 +2031,7 @@ class LigandTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run ligand-only trajectory analysis.
@@ -2046,7 +2048,7 @@ class LigandTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns
@@ -2076,6 +2078,7 @@ class LigandTrajectoryAnalysisMixin:
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             del universe, lig, lig_rmsd
+            gc.collect()
 
         return analysis_data, time_ps
 
@@ -2096,7 +2099,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Due to limitations in ``openfe-analysis`` no structural
@@ -2114,7 +2117,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns

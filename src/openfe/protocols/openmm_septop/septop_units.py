@@ -10,6 +10,7 @@ Separated Topologies RBFE protocol.
 from __future__ import annotations
 
 import copy
+import gc
 import itertools
 import logging
 import pathlib
@@ -1274,7 +1275,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
         ligand_B_indices: list[int],
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run trajectory analysis for the solvent phase.
@@ -1295,7 +1296,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
           RDKit molecule for ligand A, used for symmetry-corrected RMSD.
         rdmol_B : Chem.Mol
           RDKit molecule for ligand B, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1332,6 +1333,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
                     time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
 
                 del universe, lig, lig_rmsd
+                gc.collect()
 
         return per_state_data, time_ps
 
@@ -1352,7 +1354,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         ligand_B_indices: list[int],
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run trajectory analysis for the complex phase.
@@ -1373,7 +1375,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
           RDKit molecule for ligand A, used for symmetry-corrected RMSD.
         rdmol_B : Chem.Mol
           RDKit molecule for ligand B, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1434,5 +1436,6 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                 per_state_data[f"{label}_COM_drift"].append(lig_drift.results.com_drift)
 
             del universe, prot, lig, lig_A, lig_B, prot_rmsd2d, lig_rmsd, lig_drift
+            gc.collect()
 
         return per_state_data, time_ps
