@@ -909,7 +909,6 @@ class TestProtocolChargesBenzeneToluene:
 
         return charges
 
-
     @pytest.mark.parametrize("unit_type", [SepTopSolventSetupUnit, SepTopComplexSetupUnit])
     def test_dry_run_protocol_charges_benzene_toluene(
         self,
