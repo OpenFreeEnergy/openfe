@@ -72,7 +72,7 @@ def update_task_db_main(
 
     update_max_tries(task_db, max_tries)
     write(
-        "For a summary of the current task status db, use:\n\t"
+        "Done.\nFor a summary of the current task status db, use:\n\t"
         + f"openfe status --task-db {task_db_path} --summary",
     )
 
