@@ -231,6 +231,9 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
     equilibrated = equil_results["equilibrated_states"][0]
     assert equilibrated["equilibrated_state"].exists()
     assert equilibrated["equilibration_end_step"] == 500
+    # No Context parameters, so production can load the State into a System
+    # without equilibration-only forces (e.g. restraints).
+    assert "<Parameters" not in equilibrated["equilibrated_state"].read_text()
 
     # Production builds a fresh Context from the original setup System.
     prod_results = prod_unit.run(

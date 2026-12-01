@@ -522,6 +522,22 @@ class PlainMDUnitMixin:
             )
 
     @staticmethod
+    def _save_equilibrated_state(
+        simulation: openmm.app.Simulation,
+        state_path: pathlib.Path,
+    ) -> None:
+        """Write positions, velocities, box vectors, time and step count as XML.
+
+        Unlike ``Simulation.saveState()``, this omits Context and integrator
+        parameters, so the State loads into a System that lacks the forces
+        used only during equilibration (e.g. restraints with a global
+        ``k_restraint`` parameter).
+        """
+        state = simulation.context.getState(getPositions=True, getVelocities=True)
+        with open(state_path, "w") as f:
+            f.write(openmm.XmlSerializer.serialize(state))
+
+    @staticmethod
     def _run_MD(
         simulation: openmm.app.Simulation,
         positions: omm_unit.Quantity,
@@ -1185,10 +1201,8 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 )
 
             state_path = output_dir / "equilibrated_state.xml"
-            # This State is suitable for PlainMD's compatible production System.
-            # Future restrained/alchemical Systems may need to strip or map
-            # Context parameters before loading the State into another System.
-            simulation.saveState(str(state_path))
+            # Save state without restrain parameters
+            self._save_equilibrated_state(simulation=simulation, state_path=state_path)
 
             minimized_path = (
                 output_dir / output_settings.minimized_structure
