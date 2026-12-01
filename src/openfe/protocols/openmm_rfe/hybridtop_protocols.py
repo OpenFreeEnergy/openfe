@@ -103,6 +103,7 @@ class RelativeHybridTopologyProtocol(gufe.Protocol):
     result_cls = RelativeHybridTopologyProtocolResult
     _settings_cls = RelativeHybridTopologyProtocolSettings
     _settings: RelativeHybridTopologyProtocolSettings
+    _setup_unit_cls: type[HybridTopologySetupUnit] = HybridTopologySetupUnit
 
     @classmethod
     def _default_settings(cls):
@@ -760,7 +761,7 @@ class RelativeHybridTopologyProtocol(gufe.Protocol):
         for i in range(self.settings.protocol_repeats):
             repeat_id = int(uuid.uuid4())
 
-            setup = HybridTopologySetupUnit(
+            setup = self._setup_unit_cls(
                 protocol=self,
                 stateA=stateA,
                 stateB=stateB,

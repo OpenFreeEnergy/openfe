@@ -643,6 +643,36 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
 
         return hybrid_factory, hybrid_factory.hybrid_system
 
+    def _add_restraints(
+        self,
+        hybrid_factory: HybridTopologyFactory,
+        stateA_topology: openmm.app.Topology,
+        protein_component: ProteinComponent | None,
+        settings: dict[str, SettingsBaseModel],
+    ) -> dict[str, Any]:
+        """
+        Hook for subclasses to add extra restraint forces to the hybrid
+        System before it is serialized. The base implementation does nothing.
+
+        Parameters
+        ----------
+        hybrid_factory : HybridTopologyFactory
+          The factory holding the hybrid System, which should be
+          modified in place.
+        stateA_topology : openmm.app.Topology
+          The Topology of the state A System.
+        protein_component : ProteinComponent | None
+          The ProteinComponent of the system, if there is one.
+        settings : dict[str, SettingsBaseModel]
+          The Protocol settings.
+
+        Returns
+        -------
+        dict[str, Any]
+          Any extra outputs to add to the unit results.
+        """
+        return {}
+
     def _subsample_topology(
         self,
         hybrid_topology: mdt.Topology,
@@ -794,6 +824,14 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             alchemical_settings=settings["alchemical_settings"],
         )
 
+        # Add any extra restraints to the hybrid system
+        restraint_outputs = self._add_restraints(
+            hybrid_factory=hybrid_factory,
+            stateA_topology=stateA_topology,
+            protein_component=protein_comp,
+            settings=settings,
+        )
+
         # Subselect system based on user inputs & write initial PDB
         selection_indices = self._subsample_topology(
             hybrid_topology=hybrid_factory.hybrid_topology,
@@ -819,6 +857,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             "pdb_structure": self.shared_basepath / settings["output_settings"].output_structure,
             "selection_indices": selection_indices,
             "alchemical_resnames": alchem_resnames,
+            **restraint_outputs,
         }
 
         if dry:
