@@ -2018,7 +2018,9 @@ class ComplexTrajectoryAnalysisMixin:
             prot_rmsd2d = Protein2DRMSD(prot).run()
             analysis_data["protein_2D_RMSD"].append(prot_rmsd2d.results.rmsd2d)
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(
+                step=skip
+            )
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             lig_drift = LigandCOMDrift(lig).run()
@@ -2086,7 +2088,9 @@ class LigandTrajectoryAnalysisMixin:
             if time_ps is None:
                 time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(
+                step=skip
+            )
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             del universe, lig, lig_rmsd
