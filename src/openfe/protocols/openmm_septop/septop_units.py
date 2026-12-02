@@ -1443,7 +1443,9 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                 ("ligand_A", lig_A, rdmol_A),
                 ("ligand_B", lig_B, rdmol_B),
             ]:
-                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run()
+                lig_rmsd = SymmetryCorrectedLigandRMSD(
+                    lig, rdmol=rdmol, heavy_atoms_only=True
+                ).run()
                 per_state_data[f"{label}_RMSD"].append(lig_rmsd.results.rmsd)
 
                 lig_drift = LigandCOMDrift(lig).run()
