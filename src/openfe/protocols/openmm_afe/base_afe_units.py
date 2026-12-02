@@ -1649,7 +1649,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
         protein_selection : str
-          Optional MDAnalysis selection string for the protein atoms used for
+          MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
         Returns
@@ -1986,7 +1986,7 @@ class ComplexTrajectoryAnalysisMixin:
         host = u_top.select_atoms(protein_selection)
 
         if not host:
-            raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
+            raise ValueError(f"Protein selection {protein_selection!r} matched no atoms.")
 
         # Unknown element types would otherwise raise a ValueError
         vdwradii = dict(MDA_VDWRADII)
@@ -2018,9 +2018,7 @@ class ComplexTrajectoryAnalysisMixin:
             prot_rmsd2d = Protein2DRMSD(prot).run()
             analysis_data["protein_2D_RMSD"].append(prot_rmsd2d.results.rmsd2d)
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(
-                step=skip
-            )
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run()
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             lig_drift = LigandCOMDrift(lig).run()

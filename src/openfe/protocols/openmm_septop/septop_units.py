@@ -1406,7 +1406,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         # Ensure required host connectivity exists.
         host = u_top.select_atoms(protein_selection)
         if not host:
-            raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
+            raise ValueError(f"Protein selection {protein_selection!r} matched no atoms.")
 
         # Unknown element types (e.g. FE, MN) would otherwise raise a ValueError
         vdwradii = dict(MDA_VDWRADII)
@@ -1443,9 +1443,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                 ("ligand_A", lig_A, rdmol_A),
                 ("ligand_B", lig_B, rdmol_B),
             ]:
-                lig_rmsd = SymmetryCorrectedLigandRMSD(
-                    lig, rdmol=rdmol, heavy_atoms_only=True
-                ).run()
+                lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run()
                 per_state_data[f"{label}_RMSD"].append(lig_rmsd.results.rmsd)
 
                 lig_drift = LigandCOMDrift(lig).run()
