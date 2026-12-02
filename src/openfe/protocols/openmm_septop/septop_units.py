@@ -1404,7 +1404,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         # Ensure required host connectivity exists.
         host = u_top.select_atoms(protein_selection)
         if not host:
-            raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
+            raise ValueError(f"Protein selection {protein_selection!r} matched no atoms.")
 
         # Unknown element types (e.g. FE, MN) would otherwise raise a ValueError
         vdwradii = dict(MDA_VDWRADII)
