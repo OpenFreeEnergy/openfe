@@ -17,6 +17,7 @@ TODO
 
 import abc
 import copy
+import gc
 import logging
 import pathlib
 from typing import Any
@@ -37,6 +38,7 @@ from gufe import (
 )
 from gufe.components import Component
 from gufe.protocols.errors import ProtocolUnitExecutionError
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 from openfe_analysis.rmsd import (
     LigandCOMDrift,
     Protein2DRMSD,
@@ -1629,7 +1631,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Analyze a trajectory.
@@ -1646,7 +1648,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Optional MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1940,7 +1942,7 @@ class ComplexTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run trajectory analysis for the complex phase.
@@ -1957,7 +1959,7 @@ class ComplexTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1980,35 +1982,57 @@ class ComplexTrajectoryAnalysisMixin:
 
         # Read the topology once and reuse across all lambda states
         u_top = mda.Universe(topology)
-        prot_indices = u_top.select_atoms(protein_selection).indices
+        # Guess bonds for the host
+        host = u_top.select_atoms(protein_selection)
+
+        if not host:
+            raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
+
+        # Unknown element types would otherwise raise a ValueError
+        vdwradii = dict(MDA_VDWRADII)
+        missing_types = sorted(set(host.residues.atoms.types) - vdwradii.keys())
+        if missing_types:
+            logger.warning(
+                "No van der Waals radius known for atom types %s in the host "
+                "selection; using a default of 1.5 Å for bond guessing.",
+                ", ".join(missing_types),
+            )
+            vdwradii.update(dict.fromkeys(missing_types, 1.5))
+        host.residues.atoms.guess_bonds(vdwradii)
+
+        host_indices = host.indices
+        time_ps: np.ndarray | None = None
         for state_idx in range(n_lambda):
             universe = create_universe_single_state(u_top._topology, ds, state=state_idx)
-            prot = universe.atoms[prot_indices]
+            prot = universe.atoms[host_indices]
             lig = universe.atoms[ligand_indices]
             apply_complex_alignment_transformations(universe, protein=prot, ligands=[lig])
 
-            # Protein selection is empty - e.g. not looking at a protein host
-            if prot:
-                prot_rmsd2d = Protein2DRMSD(prot).run(step=skip)
-                analysis_data["protein_2D_RMSD"].append(prot_rmsd2d.results.rmsd2d)
+            # Assign time based on the state's universe before transferring to memory
+            if time_ps is None:
+                time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(
-                step=skip
-            )
+            # unwrap/shift/align run once per frame, here
+            universe.transfer_to_memory(step=skip)
+
+            prot_rmsd2d = Protein2DRMSD(prot).run()
+            analysis_data["protein_2D_RMSD"].append(prot_rmsd2d.results.rmsd2d)
+
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
-            lig_drift = LigandCOMDrift(lig).run(step=skip)
+            lig_drift = LigandCOMDrift(lig).run()
             analysis_data["ligand_COM_drift"].append(lig_drift.results.com_drift)
 
-        # Assign time based on the final state's universe
-        time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
+            del universe, prot, lig, prot_rmsd2d, lig_rmsd, lig_drift
+            gc.collect()
 
         return analysis_data, time_ps
 
 
 class LigandTrajectoryAnalysisMixin:
     """
-    Mixin providing trajectory analysis for multistate simuulations
+    Mixin providing trajectory analysis for multistate simulations
     of phases without a host (e.g. solvent phase).
     """
 
@@ -2019,7 +2043,7 @@ class LigandTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run ligand-only trajectory analysis.
@@ -2036,7 +2060,7 @@ class LigandTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns
@@ -2053,25 +2077,27 @@ class LigandTrajectoryAnalysisMixin:
 
         # Read the topology once and reuse across all lambda states
         u_top = mda.Universe(topology)
+        time_ps: np.ndarray | None = None
         for state_idx in range(n_lambda):
             universe = create_universe_single_state(u_top._topology, ds, state=state_idx)
             lig = universe.atoms[ligand_indices]
             apply_ligand_alignment_transformations(universe, ligand=lig)
 
-            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(
-                step=skip
-            )
+            if time_ps is None:
+                time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
+
+            lig_rmsd = SymmetryCorrectedLigandRMSD(lig, rdmol=rdmol, heavy_atoms_only=True).run(step=skip)
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
-        # Assign time based on the final state's universe
-        time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
+            del universe, lig, lig_rmsd
+            gc.collect()
 
         return analysis_data, time_ps
 
 
 class LigandVacuumTrajectoryAnalysisMixin:
     """
-    Mixin providing trajectory analysis for multistate simuulations
+    Mixin providing trajectory analysis for multistate simulations
     of phases without a host and without solvent (e.g. vacuum phase).
 
     See `Issue #2239 <https://github.com/OpenFreeEnergy/openfe/issues/2239>`_
@@ -2085,7 +2111,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Due to limitations in ``openfe-analysis`` no structural
@@ -2103,7 +2129,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns
