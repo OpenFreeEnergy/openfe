@@ -151,7 +151,10 @@ def test_execute_unit_propagates_execute_error_without_store(worker_with_executa
     assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
 
 
-def test_execute_unit_cannot_store_results_mark_as_failed(worker_with_executable_unit, tmp_path):
+def test_execute_unit_cannot_store_results_failure(worker_with_executable_unit, tmp_path):
+    """If the results tokenizable cannot be stored, the task should fail,
+    and the results should not be written to `shared/`.  # TODO: flip this behavior
+    """
     worker, warehouse, db, unit = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
     taskid = list(db.get_all_tasks())[0].taskid
@@ -165,11 +168,51 @@ def test_execute_unit_cannot_store_results_mark_as_failed(worker_with_executable
         with pytest.raises(RuntimeError, match="unable to write"):
             worker.execute_unit(scratch=tmp_path / "scratch")
 
-    after = _get_result_store_files(warehouse)
-    assert after == before
+    # task should be marked as failed
     rows = list(db.get_all_tasks())
     status_by_taskid = {row.taskid: row.status for row in rows}
     assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
+
+    # result tokenizable should _not_ be stored
+    after = _get_result_store_files(warehouse)
+    assert after == before
+
+    # unit results should not be in `shared/` store
+    # TODO: this should be easier to access
+    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
+    assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+
+
+def test_execute_unit_cannot_store_shared_results_failure(worker_with_executable_unit, tmp_path):
+    """If the results cannot be written to `shared/`, the task should fail,
+    and the result tokenizable should still be written.
+    """
+    worker, warehouse, db, unit = worker_with_executable_unit
+    before = _get_result_store_files(warehouse)
+    taskid = list(db.get_all_tasks())[0].taskid
+
+    with mock.patch.object(
+        Worker,
+        "_store_result_index",
+        autospec=True,
+        side_effect=RuntimeError("unable to write"),
+    ):
+        with pytest.raises(RuntimeError, match="unable to write"):
+            worker.execute_unit(scratch=tmp_path / "scratch")
+
+    # task should be marked as failed
+    rows = list(db.get_all_tasks())
+    status_by_taskid = {row.taskid: row.status for row in rows}
+    assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
+
+    # result tokenizable should _not_ be stored
+    after = _get_result_store_files(warehouse)
+    assert len(after) - len(before) == 1
+
+    # # unit results should not be in `shared/` store
+    # TODO: this should be easier to access
+    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
+    assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
 
 
 def test_checkout_task_returns_none_when_no_available_tasks(worker_with_empty_db, tmp_path):
