@@ -65,7 +65,7 @@ def septop_complex_restraint_inputs(septop_complex_data):
 
     return SepTopComplexAnalysisUnit()._get_restraint_inputs(
         setup_outputs=setup_outputs,
-        selection_indices = d["selection_indices"],
+        selection_indices=d["selection_indices"],
     )
 
 

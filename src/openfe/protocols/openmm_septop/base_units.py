@@ -1979,8 +1979,8 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         restraint_reference_values: dict[str, dict[str, float]] = {}
         if self.simtype == "complex":
             restraint_atom_indices, restraint_reference_values = self._get_restraint_inputs(
-                setup_outputs = setup.outputs,
-                selection_indices = selection_indices,
+                setup_outputs=setup.outputs,
+                selection_indices=selection_indices,
             )
 
         outputs = self.run(
@@ -1992,7 +1992,7 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
             smc_A=smc_A,
             smc_B=smc_B,
             restraint_atom_indices_A=restraint_atom_indices.get("ligand_A"),
-            restraint_atom_indices_B = restraint_atom_indices.get("ligand_B"),
+            restraint_atom_indices_B=restraint_atom_indices.get("ligand_B"),
             restraint_reference_values=restraint_reference_values,
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
