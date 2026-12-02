@@ -72,7 +72,7 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
     try:
         write("Attempting to execute unit ...")
         execution = worker.execute_unit(scratch=scratch)
-    except Exception as exc:
+    except BaseException as exc:
         write(traceback.format_exc())
         raise click.ClickException(f"Task execution failed: {exc}") from exc
 
