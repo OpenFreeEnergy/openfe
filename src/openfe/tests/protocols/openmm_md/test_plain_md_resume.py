@@ -22,6 +22,7 @@ from openfe.protocols.openmm_md.plain_md_methods import (
 )
 from openfe.protocols.openmm_utils import serialization
 from openfe.protocols.openmm_utils.base_equilibration import EquilibrationInput
+from openfe.protocols.openmm_utils.equilibration_stages import get_stage_progress
 
 from ...conftest import HAS_INTERNET
 
@@ -105,32 +106,37 @@ def test_check_restart(vacuum_protocol_settings, plain_md_checkpoint_path):
     ],
 )
 def test_remaining_equilibration_steps(step, remaining):
-    assert (
-        PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
-            current_step_count=step,
+    progress = get_stage_progress(
+        stages=PlainMDEquilibrationUnit._get_stages(
             equil_steps_nvt=250,
             equil_steps_npt=250,
-        )
-        == remaining
+        ),
+        current_step_count=step,
     )
+    assert tuple(p.steps_remaining for p in progress) == remaining
 
 
 @pytest.mark.parametrize("step", [-1, 501, 625])
 def test_invalid_equilibration_checkpoint_step(step):
     with pytest.raises(ValueError, match="outside the equilibration interval"):
-        PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
+        get_stage_progress(
+            stages=PlainMDEquilibrationUnit._get_stages(
+                equil_steps_nvt=250,
+                equil_steps_npt=250,
+            ),
             current_step_count=step,
-            equil_steps_nvt=250,
-            equil_steps_npt=250,
         )
 
 
 def test_remaining_equilibration_without_nvt():
-    assert PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
+    progress = get_stage_progress(
+        stages=PlainMDEquilibrationUnit._get_stages(
+            equil_steps_nvt=0,
+            equil_steps_npt=250,
+        ),
         current_step_count=125,
-        equil_steps_nvt=0,
-        equil_steps_npt=250,
-    ) == (0, 125)
+    )
+    assert tuple(p.steps_remaining for p in progress) == (0, 125)
 
 
 @pytest.mark.skipif(
