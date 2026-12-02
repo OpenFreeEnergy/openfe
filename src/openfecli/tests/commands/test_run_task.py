@@ -1,9 +1,12 @@
+import os
+import signal
+from multiprocessing import Process, Queue
 from pathlib import Path
 from unittest import mock
 
 from click.testing import CliRunner
 
-from openfecli.commands.run_task import run_task
+from openfecli.commands.run_task import run_task, run_task_main
 
 from ..utils import assert_click_success
 
@@ -131,3 +134,33 @@ def test_worker_raises_when_execution_throws():
         assert "Traceback (most recent call last):" in result.output
         assert "SystemExit: boom" in result.output
         assert "Task execution failed: boom" in result.output
+
+
+def _test_worker_sigkill(q, warehouse_path, taskdb_path):
+    runner = CliRunner()
+
+    pid = os.getpid()
+    mock_worker = mock.Mock()
+    mock_worker.execute_unit.side_effect = os.kill(pid, signal.SIGTERM)
+
+    with mock.patch("openfecli.commands.run_task._build_worker", return_value=mock_worker):
+        result = runner.invoke(
+            run_task, ["--warehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
+        )
+
+    # q.put(result)
+
+
+def test_worker_raises_when_sigkill(tmp_path):
+    """TODO: this is incomplete, so far only kills a process, doesn't capture correctly."""
+    warehouse_path = tmp_path / "warehouse"
+    warehouse_path.mkdir()
+    taskdb_path = tmp_path / "tasks.db"
+    taskdb_path.touch()
+
+    queue = Queue()
+    process = Process(target=_test_worker_sigkill, args=(queue, warehouse_path, taskdb_path))
+    process.start()
+    process.join(timeout=30)
+    assert not process.is_alive()
+    assert process.exitcode == -15  # TODO: this should be fixed
