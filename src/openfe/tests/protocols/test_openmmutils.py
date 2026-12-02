@@ -363,9 +363,7 @@ class TestFEAnalysis:
                 n_bootstraps=-10,
             )
 
-    @pytest.mark.parametrize(
-        "bootstraps, uncertainty_method", [(0, None), (3, "bootstrap")]
-    )
+    @pytest.mark.parametrize("bootstraps, uncertainty_method", [(0, None), (3, "bootstrap")])
     def test_bootstrap_uncertainty_method(self, bootstraps, uncertainty_method):
         # Make sure the uncertainty method is set correctly based on the number of bootstraps requested
         mbar = mock.Mock()
@@ -461,11 +459,19 @@ class TestFEAnalysis:
             overlap_data["matrix"][0, :],
             np.array(
                 [
-                    0.09606693, 0.09572551, 0.0955758, 0.09554385, 0.09550462,
-                    0.09553254, 0.09389565, 0.09022111, 0.08604789, 0.08112316,
-                    0.07476295
+                    0.09606693,
+                    0.09572551,
+                    0.0955758,
+                    0.09554385,
+                    0.09550462,
+                    0.09553254,
+                    0.09389565,
+                    0.09022111,
+                    0.08604789,
+                    0.08112316,
+                    0.07476295,
                 ]
-            )
+            ),
         )
 
     def test_forward_reverse_uln_to_ukln_to_uln_conversion(self, analyzer):
@@ -1519,7 +1525,7 @@ class TestOFFPartialCharge:
     reason="Internet seems to be unavailable and test data is not cached locally.",
 )
 def test_forward_backwards_failure(simulation_nc):
-    #TODO check if we can remove this test, it seems redundant with `test_forward_and_reverse_none_on_final_fraction_failure`
+    # TODO check if we can remove this test, it seems redundant with `test_forward_and_reverse_none_on_final_fraction_failure`
     rep = multistate.multistatereporter.MultiStateReporter(simulation_nc, open_mode="r")
     ana = multistate_analysis.MultistateEquilFEAnalysis(
         rep,

@@ -515,17 +515,17 @@ class MultistateEquilFEAnalysis:
 
     def get_overlap_matrix(self) -> dict[str, npt.NDArray]:
         """
-       Generate an overlap matrix across lambda states for the full data set.
+        Generate an overlap matrix across lambda states for the full data set.
 
-        Return
-        ------
-        overlap_matrix : dict[str, npt.NDArray]
-          A dictionary containing the following keys:
-            * ``scalar``: One minus the largest nontrivial eigenvalue
-            * ``eigenvalues``: The sorted (descending) eigenvalues of the
-              overlap matrix
-            * ``matrix``: Estimated overlap matrix of observing a sample from
-              state i in state j
+         Return
+         ------
+         overlap_matrix : dict[str, npt.NDArray]
+           A dictionary containing the following keys:
+             * ``scalar``: One minus the largest nontrivial eigenvalue
+             * ``eigenvalues``: The sorted (descending) eigenvalues of the
+               overlap matrix
+             * ``matrix``: Estimated overlap matrix of observing a sample from
+               state i in state j
         """
         return self._overlap_matrix
 
