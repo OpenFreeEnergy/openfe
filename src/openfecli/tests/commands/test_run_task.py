@@ -122,12 +122,12 @@ def test_worker_raises_when_execution_throws():
         Path("tasks.db").touch()
 
         mock_worker = mock.Mock()
-        mock_worker.execute_unit.side_effect = RuntimeError("boom")
+        mock_worker.execute_unit.side_effect = SystemExit("boom")
 
         with mock.patch("openfecli.commands.run_task._build_worker", return_value=mock_worker):
             result = runner.invoke(run_task, ["--warehouse", "warehouse", "--task-db", "tasks.db"])
 
         assert result.exit_code == 1
         assert "Traceback (most recent call last):" in result.output
-        assert "RuntimeError: boom" in result.output
+        assert "SystemExit: boom" in result.output
         assert "Task execution failed: boom" in result.output
