@@ -1402,9 +1402,9 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
           ``protein_2D_RMSD``, ``ligand_A_RMSD``, ``ligand_B_RMSD``,
           ``ligand_A_COM_drift`` and ``ligand_B_COM_drift``.
           If restraint indices were given for a ligand, also contains
-          ``{label}_restraints``: a dictionary mapping ``bond``,
-          ``angle1``, ``angle2``, ``dihedral1``, ``dihedral2`` and
-          ``dihedral3`` to a list of per-state arrays.
+          ``{label}_restraints``: a dictionary mapping ``r_aA``,
+          ``theta_A``, ``theta_B``, ``phi_A``, ``phi_B`` and ``phi_C``
+          to a list of per-state arrays.
         time_ps : np.ndarray
           Time in picoseconds of the analysed frames.
         """
@@ -1417,7 +1417,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
             "protein_2D_RMSD": [],
         }
 
-        boresch_keys = ("bond", "angle1", "angle2", "dihedral1", "dihedral2", "dihedral3")
+        boresch_keys = ("r_aA", "theta_A", "theta_B", "phi_A", "phi_B", "phi_C")
         for label, indices in [
             ("ligand_A", restraint_atom_indices_A),
             ("ligand_B", restraint_atom_indices_B),

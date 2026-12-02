@@ -1,4 +1,5 @@
 import json
+import logging
 
 import numpy as np
 import pytest
@@ -12,12 +13,12 @@ from openfe.protocols.openmm_septop.septop_units import (
 from openfe.protocols.restraint_utils.geometry.boresch import BoreschRestraintGeometry
 
 BORESCH_KEYS = (
-    "bond",
-    "angle1",
-    "angle2",
-    "dihedral1",
-    "dihedral2",
-    "dihedral3",
+    "r_aA",
+    "theta_A",
+    "theta_B",
+    "phi_A",
+    "phi_B",
+    "phi_C",
 )
 
 
@@ -57,20 +58,15 @@ def septop_solvent_data(septop_structural_results_dir):
 @pytest.fixture(scope="session")
 def septop_complex_restraint_inputs(septop_complex_data):
     d = septop_complex_data
-    indices = {}
-    reference_values = {}
-    for label in ("A", "B"):
-        geometry = d[f"geometry_{label}"]
-        indices[label] = SepTopComplexAnalysisUnit._translate_to_subsampled_indices(
-            [*geometry.host_atoms, *geometry.guest_atoms],
-            d["selection_indices"],
-        )
+    setup_outputs = {
+        "restraint_geometry_A": d["geometry_A"].model_dump(),
+        "restraint_geometry_B": d["geometry_B"].model_dump(),
+    }
 
-        reference_values[f"ligand_{label}"] = (
-            SepTopComplexAnalysisUnit._get_boresch_reference_values(geometry)
-        )
-
-    return indices, reference_values
+    return SepTopComplexAnalysisUnit()._get_restraint_inputs(
+        setup_outputs=setup_outputs,
+        selection_indices = d["selection_indices"],
+    )
 
 
 @pytest.fixture(scope="session")
@@ -92,8 +88,8 @@ def septop_complex_structural_analysis_result(
         rdmol_A=d["rdmol_A"],
         rdmol_B=d["rdmol_B"],
         protein_selection="protein and name CA",
-        restraint_atom_indices_A=restraint_atom_indices["A"],
-        restraint_atom_indices_B=restraint_atom_indices["B"],
+        restraint_atom_indices_A=restraint_atom_indices["ligand_A"],
+        restraint_atom_indices_B=restraint_atom_indices["ligand_B"],
         restraint_reference_values=reference_values,
         skip=None,
         dry=False,
@@ -171,15 +167,83 @@ class TestBoreschRestraintHelpers:
         reference_values = SepTopComplexAnalysisUnit._get_boresch_reference_values(geometry)
 
         expected = {
-            "bond": 5.0,
-            "angle1": np.pi / 3,
-            "angle2": np.pi / 2,
-            "dihedral1": -np.pi / 2,
-            "dihedral2": 2 * np.pi / 3,
-            "dihedral3": -np.pi / 4,
+            "r_aA": 5.0,
+            "theta_A": np.pi / 3,
+            "theta_B": np.pi / 2,
+            "phi_A": -np.pi / 2,
+            "phi_B": 2 * np.pi / 3,
+            "phi_C": -np.pi / 4,
         }
 
         assert reference_values == pytest.approx(expected)
+
+    @staticmethod
+    def _geometry(host_atoms, guest_atoms):
+        return BoreschRestraintGeometry(
+            host_atoms=host_atoms,
+            guest_atoms=guest_atoms,
+            r_aA0=0.5 * offunit.nanometer,
+            theta_A0=60.0 * offunit.degree,
+            theta_B0=90.0 * offunit.degree,
+            phi_A0=-90.0 * offunit.degree,
+            phi_B0=120.0 * offunit.degree,
+            phi_C0=-45.0 * offunit.degree,
+        ).model_dump()
+
+    def test_get_restraint_inputs(self):
+        setup_outputs = {
+            "restraint_geometry_A": self._geometry([50, 40, 30], [10, 20, 0]),
+            "restraint_geometry_B": self._geometry([0, 10, 20], [30, 40, 50]),
+        }
+
+        indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
+            setup_outputs=setup_outputs,
+            selection_indices=np.array([0, 10, 20, 30, 40, 50]),
+        )
+
+        assert indices == {"ligand_A": [5, 4, 3, 1, 2, 0], "ligand_B": [0, 1, 2, 3, 4, 5]}
+        assert set(reference_values) == {"ligand_A", "ligand_B"}
+        assert set(reference_values["ligand_A"]) == set(BORESCH_KEYS)
+
+    def test_get_restraint_inputs_no_geometry(self):
+        indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
+            setup_outputs={},
+            selection_indices=np.array([0, 10, 20, 30, 40, 50]),
+        )
+
+        assert indices == {}
+        assert reference_values == {}
+
+    def test_get_restraint_inputs_missing_atoms_warns(self, caplog):
+        setup_outputs = {
+            # Atom 60 is not in the output selection
+            "restraint_geometry_A": self._geometry([0, 10, 20], [30, 40, 60]),
+            "restraint_geometry_B": self._geometry([0, 10, 20], [30, 40, 50]),
+        }
+
+        with caplog.at_level(logging.WARNING):
+            indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
+                setup_outputs=setup_outputs,
+                selection_indices=np.array([0, 10, 20, 30, 40, 50]),
+            )
+
+        assert set(indices) == {"ligand_B"}
+        assert set(reference_values) == {"ligand_B"}
+        assert "Skipping Boresch restraint analysis for ligand A" in caplog.text
+
+    @pytest.mark.parametrize(
+        "label, expected_windows",
+        [("ligand_A", [0, -1]), ("ligand_B", [-1, 0])],
+    )
+    def test_get_boresch_plot_windows(self, label, expected_windows):
+        windows, window_labels = SepTopComplexAnalysisUnit._get_boresch_plot_windows(label=label)
+
+        assert windows == expected_windows
+        assert window_labels == ["interacting, unrestrained", "non-interacting, restrained"]
+
+    def test_get_boresch_plot_windows_unknown_label(self):
+        with pytest.raises(ValueError, match="Unknown ligand label"):
+            SepTopComplexAnalysisUnit._get_boresch_plot_windows(label="ligand_C")
 
 
 class TestComplexStructuralAnalysis:
@@ -297,8 +361,8 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=restraint_indices["A"],
-            restraint_atom_indices_B=restraint_indices["B"],
+            restraint_atom_indices_A=restraint_indices["ligand_A"],
+            restraint_atom_indices_B=restraint_indices["ligand_B"],
             restraint_reference_values=None,
             skip=skip,
             dry=True,
@@ -333,8 +397,8 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=(restraint_indices["A"] if ligand == "A" else None),
-            restraint_atom_indices_B=(restraint_indices["B"] if ligand == "B" else None),
+            restraint_atom_indices_A=(restraint_indices["ligand_A"] if ligand == "A" else None),
+            restraint_atom_indices_B=(restraint_indices["ligand_B"] if ligand == "B" else None),
             restraint_reference_values=None,
             skip=2,
             dry=True,
@@ -371,6 +435,9 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="resname NOTAREALRESIDUE",
+            restraint_atom_indices_A=None,
+            restraint_atom_indices_B=None,
+            restraint_reference_values=None,
             skip=None,
             dry=True,
         )
