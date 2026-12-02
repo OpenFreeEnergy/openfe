@@ -240,7 +240,7 @@ class Worker:
             self.warehouse.store_results_tokenizable(result)
 
             db.mark_task_completed(taskid, success=result.ok())
-        except Exception:
+        except BaseException:
             db.mark_task_completed(taskid, success=False)
             raise
 

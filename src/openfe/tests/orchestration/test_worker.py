@@ -125,7 +125,11 @@ def test_execute_unit_catch_invalid_scratch_up_front(worker_with_executable_unit
     assert {row.status for row in rows} == {exorcist.TaskStatus.AVAILABLE.value}
 
 
-def test_execute_unit_propagates_execute_error_without_store(worker_with_executable_unit, tmp_path):
+@pytest.mark.parametrize("exception", [RuntimeError, KeyboardInterrupt, SystemExit, SystemError])
+def test_execute_unit_propagates_execute_error_without_store(
+    worker_with_executable_unit, tmp_path, exception
+):
+    """All interruptions, failures, etc. should result in a task being marked as failed"""
     worker, warehouse, db, unit = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
     taskid = list(db.get_all_tasks())[0].taskid
@@ -134,9 +138,9 @@ def test_execute_unit_propagates_execute_error_without_store(worker_with_executa
         type(unit),
         "execute",
         autospec=True,
-        side_effect=RuntimeError("unit execution failed"),
+        side_effect=exception("unit execution failed"),
     ):
-        with pytest.raises(RuntimeError, match="unit execution failed"):
+        with pytest.raises(exception, match="unit execution failed"):
             worker.execute_unit(scratch=tmp_path / "scratch")
 
     after = _get_result_store_files(warehouse)
