@@ -152,9 +152,7 @@ def test_execute_unit_propagates_execute_error_without_store(worker_with_executa
 
 
 def test_execute_unit_cannot_store_results_failure(worker_with_executable_unit, tmp_path):
-    """If the results tokenizable cannot be stored, the task should fail,
-    and the results should not be written to `shared/`.  # TODO: flip this behavior
-    """
+    """If the results tokenizable cannot be stored, the task should fail, but results may have been already written to `shared/`."""
     worker, warehouse, db, unit = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
     taskid = list(db.get_all_tasks())[0].taskid
@@ -173,19 +171,17 @@ def test_execute_unit_cannot_store_results_failure(worker_with_executable_unit, 
     status_by_taskid = {row.taskid: row.status for row in rows}
     assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
 
-    # result tokenizable should _not_ be stored
+    # result tokenizable should _not_ have been stored
     after = _get_result_store_files(warehouse)
     assert after == before
 
-    # unit results should not be in `shared/` store
-    # TODO: this should be easier to access
-    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
-    assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+    # unit results should be in `shared/` store
+    assert (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
 
 
 def test_execute_unit_cannot_store_shared_results_failure(worker_with_executable_unit, tmp_path):
     """If the results cannot be written to `shared/`, the task should fail,
-    and the result tokenizable should still be written.
+    and the result tokenizable _not_ be written.
     """
     worker, warehouse, db, unit = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
@@ -205,13 +201,11 @@ def test_execute_unit_cannot_store_shared_results_failure(worker_with_executable
     status_by_taskid = {row.taskid: row.status for row in rows}
     assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
 
-    # result tokenizable should _not_ be stored
+    # result tokenizable should not be stored
     after = _get_result_store_files(warehouse)
-    assert len(after) - len(before) == 1
+    assert after == before
 
-    # # unit results should not be in `shared/` store
-    # TODO: this should be easier to access
-    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
+    # unit results should not be in `shared/` store
     assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
 
 
