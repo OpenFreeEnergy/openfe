@@ -13,6 +13,7 @@ import numpy as np
 import numpy.typing as npt
 from openff.units import Quantity, unit
 from openff.units.openmm import from_openmm
+from openmm import unit as ommunit
 from openmmtools import multistate
 
 from openfe.analysis import plotting
@@ -82,6 +83,10 @@ class MultistateEquilFEAnalysis:
     forward_reverse_samples : int
       The number of samples to use in the forward and reverse analysis
       of the free energies. Default 10.
+    n_bootstraps : int
+      Number of bootstrap samples for the full data free energy uncertainty.
+      Default 1000. If 0, use analytical uncertainty instead. Forward and
+      reverse uncertainties are always analytical.
     """
 
     def __init__(
@@ -90,9 +95,14 @@ class MultistateEquilFEAnalysis:
         sampling_method: str,
         result_units: Quantity,
         forward_reverse_samples: int = 10,
+        n_bootstraps: int = 1000,
     ):
+        if n_bootstraps < 0:
+            raise ValueError("n_bootstraps must be a non-negative integer")
+
         self.analyzer = multistate.MultiStateSamplerAnalyzer(reporter)
         self.units = result_units
+        self.n_bootstraps = int(n_bootstraps)
 
         if sampling_method.lower() not in ["repex", "sams", "independent"]:
             wmsg = f"Unknown sampling method {sampling_method}"
@@ -179,14 +189,14 @@ class MultistateEquilFEAnalysis:
         self._equil_iters = float(self.analyzer.n_equilibration_iterations)
         self._prod_iters = float(self.analyzer._equilibration_data[2])
 
-        # Build MBAR and extract free energies and bootstrap errors from decorrelated unbiased samples
+        # Build MBAR and extract free energies and errors from decorrelated unbiased samples
         mbar = self._build_mbar(
             self.analyzer._unbiased_decorrelated_u_ln,
             self.analyzer._unbiased_decorrelated_N_l,
-            1000,
+            self.n_bootstraps,
         )
-        self._free_energy, self._free_energy_err = self._end_state_free_energy(
-            mbar, self.analyzer.kT, 1000, self.units
+        self._free_energy, self._free_energy_err = self.get_free_energy(
+            mbar, self.analyzer.kT, self.n_bootstraps, self.units
         )
         # Gather the overlap matrix
         self._overlap_matrix = mbar.compute_overlap()
@@ -201,27 +211,21 @@ class MultistateEquilFEAnalysis:
             self._exchange_matrix = self.get_exchanges()
 
     @staticmethod
-    def _get_free_energy(
-        analyzer: multistate.MultiStateSamplerAnalyzer,
-        u_ln: npt.NDArray,
-        N_l: npt.NDArray,
-        bootstraps: int = 1000,
-        return_units: Quantity = unit.kilocalorie_per_mole,
+    def get_free_energy(
+        mbar,
+        kT: ommunit.Quantity,
+        bootstraps: int,
+        return_units: Quantity,
     ) -> tuple[Quantity, Quantity]:
         """
-        Helper method to create an MBAR object and extract free energies
-        between end states.
+        Extract the free energy difference and uncertainty from a solved MBAR object.
 
         Parameters
         ----------
-        analyzer : multistate.MultiStateSamplerAnalyzer
-          MultiStateSamplerAnalyzer to extract free energies from.
-        u_ln : npt.NDArray
-          A n_states x (n_sampled_states * n_iterations)
-          array of energies (in kT).
-        N_l : npt.NDArray
-          An array containing the total number of samples drawn from each
-          state.
+        mbar : pymbar.MBAR
+          Solved MBAR object used to estimate the free energy difference.
+        kT : openmm.unit.Quantity
+          Boltzmann constant times temperature of the phase, used to convert dimensionless MBAR results.
         bootstraps : int
           How many bootstrap samples will be computed. If 0, no bootstraps
           will be computed and analytical errors will be returned.
@@ -233,17 +237,23 @@ class MultistateEquilFEAnalysis:
         DG : openff.units.Quantity
           The free energy difference between the end states.
         dDG : openff.units.Quantity
-          The MBAR bootstrap (1000 iterations) error estimate for the free energy difference.
+          The MBAR bootstrap or analytical error estimate for the free energy difference.
 
         TODO
         ----
-        * Allow folks to pass in extra options for bootstrapping etc..
         * Add standard test against analyzer.get_free_energy()
         """
-        mbar = MultistateEquilFEAnalysis._build_mbar(u_ln, N_l, bootstraps)
-        return MultistateEquilFEAnalysis._end_state_free_energy(
-            mbar, analyzer.kT, bootstraps, return_units
+        uncertainty_method = "bootstrap" if bootstraps > 0 else None
+
+        r = mbar.compute_free_energy_differences(
+            compute_uncertainty=True,
+            uncertainty_method=uncertainty_method,
         )
+
+        DG = r["Delta_f"][0, -1] * kT
+        dDG = r["dDelta_f"][0, -1] * kT
+
+        return (from_openmm(DG).to(return_units), from_openmm(dDG).to(return_units))
 
     @staticmethod
     def _build_mbar(u_ln: npt.NDArray, N_l: npt.NDArray, bootstraps: int):
@@ -261,29 +271,6 @@ class MultistateEquilFEAnalysis:
             n_bootstraps=bootstraps,
             bootstrap_solver_protocol="robust",
         )
-
-    @staticmethod
-    def _end_state_free_energy(
-        mbar,
-        kT,
-        bootstraps: int,
-        return_units: Quantity,
-    ) -> tuple[Quantity, Quantity]:
-        """
-        Helper method to extract the end state free energy difference and
-        its error from an already solved MBAR object.
-        """
-        uncertainty_method = "bootstrap" if bootstraps > 0 else None
-
-        r = mbar.compute_free_energy_differences(
-            compute_uncertainty=True,
-            uncertainty_method=uncertainty_method,
-        )
-
-        DG = r["Delta_f"][0, -1] * kT
-        dDG = r["dDelta_f"][0, -1] * kT
-
-        return (from_openmm(DG).to(return_units), from_openmm(dDG).to(return_units))
 
     @staticmethod
     def _get_ukln_from_uln(
@@ -401,19 +388,13 @@ class MultistateEquilFEAnalysis:
         reverse_subsampled_u_ln = self._get_uln_from_ukln(u_kln[:, :, -chunk:])
 
         try:
-            forward_DG, forward_dDG = self._get_free_energy(
-                self.analyzer,
-                forward_subsampled_u_ln,
-                N_l,
-                0,
-                self.units,
+            forward_mbar = self._build_mbar(forward_subsampled_u_ln, N_l, 0)
+            forward_DG, forward_dDG = self.get_free_energy(
+                forward_mbar, self.analyzer.kT, 0, self.units
             )
-            reverse_DG, reverse_dDG = self._get_free_energy(
-                self.analyzer,
-                reverse_subsampled_u_ln,
-                N_l,
-                0,
-                self.units,
+            reverse_mbar = self._build_mbar(reverse_subsampled_u_ln, N_l, 0)
+            reverse_DG, reverse_dDG = self.get_free_energy(
+                reverse_mbar, self.analyzer.kT, 0, self.units
             )
         except ParameterError:
             wmsg = (
@@ -531,6 +512,22 @@ class MultistateEquilFEAnalysis:
             return None
 
         return forward_reverse
+
+    def get_overlap_matrix(self) -> dict[str, npt.NDArray]:
+        """
+       Generate an overlap matrix across lambda states for the full data set.
+
+        Return
+        ------
+        overlap_matrix : dict[str, npt.NDArray]
+          A dictionary containing the following keys:
+            * ``scalar``: One minus the largest nontrivial eigenvalue
+            * ``eigenvalues``: The sorted (descending) eigenvalues of the
+              overlap matrix
+            * ``matrix``: Estimated overlap matrix of observing a sample from
+              state i in state j
+        """
+        return self._overlap_matrix
 
     def get_exchanges(self) -> dict[str, npt.NDArray]:
         """
