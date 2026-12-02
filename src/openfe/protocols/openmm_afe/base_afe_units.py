@@ -1649,7 +1649,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
         protein_selection : str
-          Optional MDAnalysis selection string for the protein atoms used for
+          MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
         Returns
