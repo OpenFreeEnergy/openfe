@@ -17,6 +17,7 @@ TODO
 
 import abc
 import copy
+import gc
 import logging
 import pathlib
 from typing import Any
@@ -37,6 +38,7 @@ from gufe import (
 )
 from gufe.components import Component
 from gufe.protocols.errors import ProtocolUnitExecutionError
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 from openfe_analysis.rmsd import (
     LigandCOMDrift,
     Protein2DRMSD,
@@ -1629,7 +1631,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Analyze a trajectory.
@@ -1646,7 +1648,7 @@ class BaseAbsoluteMultiStateAnalysisUnit(gufe.ProtocolUnit, AbsoluteUnitMixin):
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Optional MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1940,7 +1942,7 @@ class ComplexTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run trajectory analysis for the complex phase.
@@ -1957,7 +1959,7 @@ class ComplexTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 
@@ -1986,7 +1988,12 @@ class ComplexTrajectoryAnalysisMixin:
         if not host:
             raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
 
-        host.residues.atoms.guess_bonds()
+        # Unknown element types would otherwise raise a ValueError
+        vdwradii = dict(MDA_VDWRADII)
+        for atom_type in set(host.residues.atoms.types):
+            vdwradii.setdefault(atom_type, 1.5)
+        host.residues.atoms.guess_bonds(vdwradii)
+
         host_indices = host.indices
         time_ps: np.ndarray | None = None
         for state_idx in range(n_lambda):
@@ -2012,6 +2019,7 @@ class ComplexTrajectoryAnalysisMixin:
             analysis_data["ligand_COM_drift"].append(lig_drift.results.com_drift)
 
             del universe, prot, lig, prot_rmsd2d, lig_rmsd, lig_drift
+            gc.collect()
 
         return analysis_data, time_ps
 
@@ -2029,7 +2037,7 @@ class LigandTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Run ligand-only trajectory analysis.
@@ -2046,7 +2054,7 @@ class LigandTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns
@@ -2076,6 +2084,7 @@ class LigandTrajectoryAnalysisMixin:
             analysis_data["ligand_RMSD"].append(lig_rmsd.results.rmsd)
 
             del universe, lig, lig_rmsd
+            gc.collect()
 
         return analysis_data, time_ps
 
@@ -2096,7 +2105,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
         skip: int,
         ligand_indices: list[int],
         rdmol: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Due to limitations in ``openfe-analysis`` no structural
@@ -2114,7 +2123,7 @@ class LigandVacuumTrajectoryAnalysisMixin:
           Atom indices of the ligand in the subsampled system.
         rdmol : Chem.Mol
           RDKit molecule for the ligand, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Ignored, there is no protein in this phase.
 
         Returns

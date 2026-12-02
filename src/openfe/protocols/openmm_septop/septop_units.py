@@ -10,6 +10,7 @@ Separated Topologies RBFE protocol.
 from __future__ import annotations
 
 import copy
+import gc
 import itertools
 import logging
 import pathlib
@@ -28,6 +29,7 @@ from gufe import (
 )
 from gufe.settings import SettingsBaseModel
 from MDAnalysis.coordinates.memory import MemoryReader
+from MDAnalysis.guesser.tables import vdwradii as MDA_VDWRADII
 from openfe_analysis.restraints import BoreschRestraintAnalysis
 from openfe_analysis.rmsd import (
     LigandCOMDrift,
@@ -1274,7 +1276,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
         ligand_B_indices: list[int],
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
         restraint_atom_indices_A: list[int] | None,
         restraint_atom_indices_B: list[int] | None,
     ) -> tuple[dict[str, Any], np.ndarray | None]:
@@ -1297,7 +1299,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
           RDKit molecule for ligand A, used for symmetry-corrected RMSD.
         rdmol_B : Chem.Mol
           RDKit molecule for ligand B, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
         restraint_atom_indices_A : list[int] | None
@@ -1338,6 +1340,7 @@ class SepTopSolventAnalysisUnit(SepTopSolventMixin, BaseSepTopAnalysisUnit):
                     time_ps = np.arange(len(universe.trajectory))[::skip] * universe.trajectory.dt
 
                 del universe, lig, lig_rmsd
+                gc.collect()
 
         return per_state_data, time_ps
 
@@ -1358,7 +1361,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         ligand_B_indices: list[int],
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
         restraint_atom_indices_A: list[int] | None,
         restraint_atom_indices_B: list[int] | None,
     ) -> tuple[dict[str, Any], np.ndarray | None]:
@@ -1381,7 +1384,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
           RDKit molecule for ligand A, used for symmetry-corrected RMSD.
         rdmol_B : Chem.Mol
           RDKit molecule for ligand B, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
         restraint_atom_indices_A : list[int] | None
@@ -1431,8 +1434,13 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
         host = u_top.select_atoms(protein_selection)
         if not host:
             raise ValueError(f"Host selection {protein_selection!r} matched no atoms.")
-        host_atoms = host.residues.atoms
-        host_atoms.guess_bonds()
+
+        # Unknown element types (e.g. FE, MN) would otherwise raise a ValueError
+        vdwradii = dict(MDA_VDWRADII)
+        for atom_type in set(host.residues.atoms.types):
+            vdwradii.setdefault(atom_type, 1.5)
+        host.residues.atoms.guess_bonds(vdwradii)
+
         host_indices = host.indices
 
         for state_idx in range(n_lambda):
@@ -1468,7 +1476,7 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                         per_state_data[f"{label}_restraints"][key].append(boresch.results[key])
                     del boresch
 
-            del universe, prot, lig_A, lig_B, lig
-            del prot_rmsd2d, lig_rmsd, lig_drift
+            del universe, prot, lig, lig_A, lig_B, prot_rmsd2d, lig_rmsd, lig_drift
+            gc.collect()
 
         return per_state_data, time_ps
