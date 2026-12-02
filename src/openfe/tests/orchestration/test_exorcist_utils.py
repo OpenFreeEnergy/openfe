@@ -11,10 +11,14 @@ from gufe.tokenization import GufeKey
 
 from openfe.orchestration import (
     get_dependency_df,
+    get_status_summary_df,
     get_task_df,
     setup_task_campaign,
+    update_max_tries,
 )
-from openfe.orchestration.exorcist_utils import _alchemical_network_to_task_graph, update_max_tries
+from openfe.orchestration.exorcist_utils import (
+    _alchemical_network_to_task_graph,
+)
 from openfe.storage.warehouse import WarehouseBaseClass
 
 
@@ -229,7 +233,7 @@ def test_build_task_db_forwards_graph_and_max_tries(request, tmp_path, fixture):
             db_path=db_path,
             max_tries=7,
         )
-    task_graph_mock.assert_called_once_with(network, warehouse)
+    task_graph_mock.assert_called_once_with(network, warehouse, False)
     db_ctor.assert_called_once_with(db_path)
     fake_db.add_task_network.assert_called_once_with(fake_graph, 7)
     assert db is fake_db
@@ -304,7 +308,7 @@ def task_row(taskid, status, last_modified, tries, max_tries, task_type=""):
 
 
 @pytest.fixture
-def fresh_db():
+def fresh_db() -> TaskStatusDB:
     # create an empty database
     echo = False  # switch this for debugging
     engine = sqla.create_engine("sqlite://", echo=echo)
@@ -348,7 +352,85 @@ def test_update_max_tries(fresh_db):
     }
 
 
+def test_update_max_tries_decrease(fresh_db):
+    task_db = fresh_db
+    task_db.add_task("task_a", requirements=[], max_tries=7)
+    task_db.add_task("task_b", requirements=["task_a"], max_tries=2)
+
+    with patch_exorcist_datetime():
+        taskid = task_db.check_out_task()
+        assert taskid == "task_a"
+        task_db.mark_task_completed(taskid, success=True)
+
+        for n in range(2):
+            taskid = task_db.check_out_task()
+            assert taskid == "task_b"
+            task_db.mark_task_completed(taskid, success=False)
+
+    task_db.add_task("task_c", requirements=[], max_tries=3)
+
+    tasks, deps = get_tasks_and_deps(task_db)
+
+    # make sure our setup is what we intend
+    assert tasks == {
+        task_row("task_a", TaskStatus.COMPLETED, _DEFAULT_DATETIME, 1, 7, ""),
+        task_row("task_b", TaskStatus.TOO_MANY_RETRIES, _DEFAULT_DATETIME, 2, 2, ""),
+        task_row("task_c", TaskStatus.AVAILABLE, None, 0, 3, ""),
+    }
+
+    datetime2 = datetime(1999, 1, 1)
+    with patch_openfe_datetime(datetime2):
+        update_max_tries(task_db=task_db, max_tries=1)
+
+    tasks, deps = get_tasks_and_deps(task_db)
+
+    # only task_c should be changed, task_a and task_b are ineligible
+    assert tasks == {
+        task_row("task_a", TaskStatus.COMPLETED, _DEFAULT_DATETIME, 1, 7, ""),
+        task_row("task_b", TaskStatus.TOO_MANY_RETRIES, _DEFAULT_DATETIME, 2, 2, ""),
+        task_row("task_c", TaskStatus.AVAILABLE, datetime2, 0, 1, ""),
+    }
+
+
 @pytest.mark.parametrize("bad_value", ["1", -2, 3.0, 0, True])
 def test_update_max_tries_invalid_val(fresh_db, bad_value):
     with pytest.raises(ValueError, match="must be a positive integer"):
         update_max_tries(task_db=fresh_db, max_tries=bad_value)
+
+
+@pytest.mark.parametrize(
+    "statuses,expected",
+    [
+        (
+            [TaskStatus.AVAILABLE.value],
+            [0, 1, 0, 0, 0, 0],
+        ),
+        (
+            [TaskStatus.TOO_MANY_RETRIES.value] * 4 + [TaskStatus.IN_PROGRESS.value],
+            [0, 0, 1, 0, 4, 0],
+        ),
+        (
+            [x.value for x in TaskStatus] * 2,
+            [2, 2, 2, 2, 2, 2],
+        ),
+    ],
+)
+def test_get_status_summary_df(fresh_db, statuses, expected):
+    def create_task_db(db):
+        metadata = db.metadata
+        engine = db.engine
+        tasks = [{"taskid": f"foo_{n}", "status": s} for n, s in enumerate(statuses)]
+
+        ins_tasks = sqla.insert(metadata.tables["tasks"]).values(tasks)
+        with engine.begin() as conn:
+            conn.execute(ins_tasks)
+
+        return db
+
+    input_task_db = create_task_db(fresh_db)
+    summary_df = get_status_summary_df(input_task_db)
+    expected = {
+        "status": ["BLOCKED", "AVAILABLE", "IN_PROGRESS", "COMPLETED", "TOO_MANY_RETRIES", "ERROR"],
+        "n_tasks": expected,
+    }
+    pd.testing.assert_frame_equal(summary_df, pd.DataFrame(expected))
