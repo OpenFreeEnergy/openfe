@@ -1408,8 +1408,14 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
 
         # Unknown element types (e.g. FE, MN) would otherwise raise a ValueError
         vdwradii = dict(MDA_VDWRADII)
-        for atom_type in set(host.residues.atoms.types):
-            vdwradii.setdefault(atom_type, 1.5)
+        missing_types = sorted(set(host.residues.atoms.types) - vdwradii.keys())
+        if missing_types:
+            logger.warning(
+                "No van der Waals radius known for atom types %s in the host "
+                "selection; using a default of 1.5 Å for bond guessing.",
+                ", ".join(missing_types),
+            )
+            vdwradii.update(dict.fromkeys(missing_types, 1.5))
         host.residues.atoms.guess_bonds(vdwradii)
 
         host_indices = host.indices
