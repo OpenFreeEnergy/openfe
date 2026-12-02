@@ -1482,7 +1482,6 @@ class SepTopComplexAnalysisUnit(SepTopComplexMixin, BaseSepTopAnalysisUnit):
                         per_state_data[f"{label}_restraints"][key].append(boresch.results[key])
                     del boresch
 
-
             del universe, prot, lig, lig_A, lig_B, prot_rmsd2d, lig_rmsd, lig_drift
             gc.collect()
 
