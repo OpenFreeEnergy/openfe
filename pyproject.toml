@@ -6,7 +6,7 @@ requires = [
 ]
 
 [project]
-name = "open-free-energy"
+name = "openfe-pypi"
 description = ""
 readme = "README.md"
 license = "MIT"

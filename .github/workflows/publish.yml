@@ -134,7 +134,7 @@ jobs:
       - name: Verify installed wheel version
         env:
           PACKAGE: openfe
-          DISTRIBUTION: open-free-energy
+          DISTRIBUTION: openfe-pypi
         run: |
           python -I - <<'PY'
           import importlib
