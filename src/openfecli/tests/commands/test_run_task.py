@@ -136,7 +136,7 @@ def test_worker_raises_when_execution_throws():
         assert "Task execution failed: boom" in result.output
 
 
-def _test_worker_sigkill(q, warehouse_path, taskdb_path):
+def _test_worker_sigkill(warehouse_path, taskdb_path):
     runner = CliRunner()
 
     pid = os.getpid()
@@ -148,19 +148,17 @@ def _test_worker_sigkill(q, warehouse_path, taskdb_path):
             run_task, ["--warehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
         )
 
-    # q.put(result)
 
-
-def test_worker_raises_when_sigkill(tmp_path):
+def test_worker_raises_when_sigterm(tmp_path):
     """TODO: this is incomplete, so far only kills a process, doesn't capture correctly."""
     warehouse_path = tmp_path / "warehouse"
     warehouse_path.mkdir()
     taskdb_path = tmp_path / "tasks.db"
     taskdb_path.touch()
 
-    queue = Queue()
-    process = Process(target=_test_worker_sigkill, args=(queue, warehouse_path, taskdb_path))
+    process = Process(target=_test_worker_sigkill, args=(warehouse_path, taskdb_path))
     process.start()
     process.join(timeout=30)
     assert not process.is_alive()
-    assert process.exitcode == -15  # TODO: this should be fixed
+    # TODO: this should error gracefully instead of sigterm
+    assert process.exitcode == -signal.SIGTERM
