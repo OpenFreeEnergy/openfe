@@ -20,8 +20,7 @@ def to_legacy_json_main(warehouse_path: Path, output_dir: Path):
     if n_results == 0:
         click.echo(f"No results found in {warehouse_path}.", err=True)
     else:
-        write(f"Writing {n_results} results to legacy JSON format.")
-        warehouse_to_legacy_json(result_edges, out_dir=output_dir)
+        warehouse_to_legacy_json(result_edges, out_dir=output_dir, progress=True)
         write(
             f"Results saved to {output_dir}. You may now run ``openfe gather`` on this directory, if applicable."
         )

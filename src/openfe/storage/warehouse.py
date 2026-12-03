@@ -442,7 +442,9 @@ class WarehouseBaseClass:
         # load all dags that we have results for
         dags_with_results = [
             self.load_protocol_dag(d)
-            for d in tqdm.tqdm(dags_to_unit_results, desc="Loading ProtocolDAGs")
+            for d in tqdm.tqdm(
+                dags_to_unit_results, desc="Loading ProtocolDAGs", disable=not progress
+            )
             if dags_to_unit_results[d] != []
         ]
 
