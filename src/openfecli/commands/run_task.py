@@ -70,19 +70,21 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
 
     worker = _build_worker(warehouse_path, task_db_path)
 
-    # def _signal_handler(signum, frame):
-    #     # Turn SIGTERM into SystemExit
-    #     sys.exit(128 + signum)
+    def _sigterm_to_exit(signum, frame):
+        # Turn SIGTERM into SystemExit
+        # sys.exit(128 + signum)
+        sys.exit(1)
 
-    # signal.signal(signal.SIGTERM, _signal_handler)
+    previous_sigterm_handler = signal.signal(signal.SIGTERM, _sigterm_to_exit)
+
     try:
         write("Attempting to execute unit ...")
         execution = worker.execute_unit(scratch=scratch)
     except BaseException as exc:
         write(traceback.format_exc())
         raise click.ClickException(f"Task execution failed: {exc}") from exc
-    # finally:
-    #     signal.signal(signal.SIGTERM, _signal_handler)
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm_handler)
 
     if execution is None:
         write("No available task in task graph.")
