@@ -236,7 +236,7 @@ class WarehouseBaseClass:
             True if the object exists, False otherwise.
 
         """
-        return any(key in store for store in self.stores.values())
+        return any(key in store for store in self.stores.values())  # type: ignore
 
     def _get_store_for_key(self, key: GufeKey) -> ExternalStorage:
         """Function to find the store in which a gufe key is stored in.
