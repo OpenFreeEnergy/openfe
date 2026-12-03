@@ -16,8 +16,8 @@
 
 **Fixed:**
 
-* <news item>
-
+* Sped up ``openfe to-legacy-json`` and ``openfe.Warehouse.gather_all_results()`` from taking on the order of minutes down to on the order of seconds (`PR #2382 <https://github.com/OpenFreeEnergy/openfe/pull/2382/>`_).
+.
 **Security:**
 
 * <news item>
