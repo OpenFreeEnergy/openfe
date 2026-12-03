@@ -50,7 +50,7 @@ from openfe.protocols.openmm_utils.offmolecule_utils import (
     assign_offmol_residue_metadata,
 )
 
-from ..conftest import HAS_AMBERTOOLS, HAS_INTERNET, requires_ambertools
+from ..conftest import HAS_INTERNET, OFE_NO_AMBERTOOLS_TESTS, requires_ambertools
 
 
 @pytest.mark.parametrize(
@@ -1165,7 +1165,7 @@ class TestOFFPartialCharge:
                 "nagl",
                 None,
                 marks=pytest.mark.skipif(
-                    not HAS_AMBERTOOLS
+                    OFE_NO_AMBERTOOLS_TESTS
                     or not HAS_NAGL
                     or HAS_OPENEYE
                     or sys.platform.startswith("darwin"),
@@ -1198,7 +1198,7 @@ class TestOFFPartialCharge:
                 "espaloma",
                 None,
                 marks=pytest.mark.skipif(
-                    not HAS_AMBERTOOLS or not HAS_ESPALOMA_CHARGE,
+                    OFE_NO_AMBERTOOLS_TESTS or not HAS_ESPALOMA_CHARGE,
                     reason="needs AmberTools and espaloma charge",
                 ),
             ),

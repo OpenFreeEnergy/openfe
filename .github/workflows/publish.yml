@@ -192,6 +192,8 @@ jobs:
         # Use isolated directory and --import-mode=importlib to avoid hiding
         # packing bugs by running in checked out repo
         working-directory: /tmp
+        env:
+          OFE_NO_AMBERTOOLS_TESTS: "true"
         run: |
           # Run tests
           python -m pytest -n auto --import-mode=importlib -v --color=yes --durations=10 "$GITHUB_WORKSPACE/src/openfe/tests/"
