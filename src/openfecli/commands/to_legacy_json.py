@@ -14,7 +14,7 @@ def to_legacy_json_main(warehouse_path: Path, output_dir: Path):
 
     write(f"Loading Warehouse from: '{warehouse_path}/'")
     warehouse = FileSystemWarehouse.from_dir(warehouse_path)
-    result_edges = warehouse.gather_all_results(progress=True)
+    result_edges = warehouse.gather_all_results()
 
     n_results = len(result_edges)
     if n_results == 0:

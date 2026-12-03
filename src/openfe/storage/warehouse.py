@@ -421,7 +421,7 @@ class WarehouseBaseClass:
                     f"gufe tokenizable {obj} found in result store, but is not a ProtocolUnitResult."
                 )
 
-    def gather_all_results(self, progress=True) -> list[tuple[ProtocolResult, ProtocolDAGResult]]:
+    def gather_all_results(self) -> list[tuple[ProtocolResult, ProtocolDAGResult]]:
         """From this warehouse, gather all ProtocolDAGResults corresponding to the recorded
         ProtocolDAGs, and return all (ProtocolResult, ProtocolDAGResult) pairs.
 
@@ -441,11 +441,7 @@ class WarehouseBaseClass:
         )
         # load all dags that we have results for
         dags_with_results = [
-            self.load_protocol_dag(d)
-            for d in tqdm.tqdm(
-                dags_to_unit_results, desc="Loading ProtocolDAGs", disable=not progress
-            )
-            if dags_to_unit_results[d] != []
+            self.load_protocol_dag(d) for d in dags_to_unit_results if dags_to_unit_results[d] != []
         ]
 
         def construct_results_edge(
@@ -467,11 +463,8 @@ class WarehouseBaseClass:
 
         result_edges: list[tuple[ProtocolResult, ProtocolDAGResult]] = []
 
-        for dag in tqdm.tqdm(
-            dags_with_results,
-            desc="Creating ProtocolDAGResults",
-            disable=not progress,
-        ):
+        # Create ProtocolDAGResults
+        for dag in dags_with_results:
             result_edge = construct_results_edge(
                 protocol_dag=dag, dags_to_unit_results=dags_to_unit_results
             )
@@ -489,13 +482,20 @@ class WarehouseBaseClass:
 
         """
 
+        # get the number of result units to make the loading more bearable
+        unit_results = list(unit_results)
+        n_results = len(list(unit_results))
         # protocol unit source key mapped to unit results
         pur_pu_keys = {
             str(pur.source_key): pur
-            for pur in tqdm.tqdm(unit_results, desc="Loading ProtocolUnitResults")
+            for pur in tqdm.tqdm(
+                unit_results, total=n_results, desc=f"Loading {n_results} ProtocolUnitResults"
+            )
         }
+
         dag_map: dict[gufe.key, list[ProtocolUnitResult]] = {}
-        for dag in tqdm.tqdm(dags, desc="Mapping Results to ProtocolDAGs"):
+        # Map Results to ProtocolDAGs
+        for dag in dags:
             dag_unit_results = []
             for unit in dag.protocol_units:
                 if unit.key in pur_pu_keys:
