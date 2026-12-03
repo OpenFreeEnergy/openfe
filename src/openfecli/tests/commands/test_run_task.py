@@ -161,4 +161,4 @@ def test_worker_raises_when_sigterm(tmp_path):
     process.join(timeout=30)
     assert not process.is_alive()
     # TODO: this should error gracefully instead of sigterm
-    assert process.exitcode == -signal.SIGTERM
+    assert process.exitcode == 1
