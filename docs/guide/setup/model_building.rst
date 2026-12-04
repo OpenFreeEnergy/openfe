@@ -1,7 +1,10 @@
 .. _userguide_model_building:
 
-Model building: force fields and partial charges
-================================================
+Model building
+**************
+
+Force fields and partial charges
+================================
 
 :ref:`Prepared input structures <userguide_preparing_inputs>` describe the system and its initial conditions. A compatible force field is then required
 to create a simulation ready model describing the interactions that govern the system's dynamics.
@@ -32,7 +35,7 @@ Proteins, lipids, water and ion force fields
 --------------------------------------------
 
 The ``forcefield_settings.forcefields`` setting specifies a list of OpenMM XML files used
-to parameterize the protein and other non-small-molecule components.
+to parameterize the :class:`ProteinComponent`\s, covering the protein and other non-small-molecules.
 
 .. note::
 
@@ -53,7 +56,7 @@ Example output:
    ['amber/ff14SB.xml', 'amber/tip3p_standard.xml', 'amber/tip3p_HFE_multivalent.xml', 'amber/phosaa10.xml', 'amber/lipid17_merged.xml']
 
 
-By default the list contains files for:
+By default, the list contains files for:
 
 - protein: ``amber/ff14SB.xml``
 - water: ``amber/tip3p_standard.xml``
@@ -66,15 +69,31 @@ protein XML while retaining the other files needed by the system. For example,
 the following replaces ff14SB with ff19SB::
 
    forcefields = settings.forcefield_settings.forcefields
-   forcefields[forcefields.index("amber/ff14SB.xml")] = "amber19/protein.ff19SB.xml"
+   forcefields[forcefields.index("amber/ff14SB.xml")] = "amber/protein.ff19SB.xml"
 
 Force fields are provided via `OpenMMForceFields <https://openmm.github.io/openmmforcefields/dev/userguide.html#user-guide>`_; see
 the documentation for the available options.
 
 It is important to choose a compatible set of protein, water and ion parameters for your
 application; replacing the protein XML alone does not establish that the
-resulting combination has been validated. You should also check that the selected force
+resulting combination has been validated. The following example updates the water model to OPC (recommended for ff19SB) and updates the phosphorylated parameters::
+
+    forcefields.remove("amber/tip3p_HFE_multivalent.xml")
+    forcefields[forcefields.index("amber/tip3p_standard.xml")] = "amber/opc_standard.xml"  # OPC is a 4-point water model
+    forcefields[forcefields.index("amber/phosaa10.xml")] = "amber/phosaa19SB.xml"
+
+You should also check that the selected force
 fields cover all non-small-molecule components in your system.
+
+.. note::
+
+    When using a force field that adds **virtual sites**, ``reassign_velocities`` must be set to ``True`` to
+    avoid crashes in multistate simulations.
+
+Velocity reassignment can be activated via ``integrator_settings``::
+
+    settings.integrator_settings.reassign_velocities = True
+
 
 Small-molecule force fields
 ---------------------------
@@ -85,11 +104,11 @@ default is ``openff-2.2.1``. OpenMMForceFields supports OpenFF (SMIRNOFF),
 GAFF (General Amber Force Field) and Espaloma force field families.
 For example, to select OpenFF-2.3.0 before creating the protocol::
 
-   settings.forcefield_settings.small_molecule_forcefield = "openff-2.3.0"
+   settings.forcefield_settings.small_molecule_forcefield = "openff-2.3.0.offxml"
    protocol = openmm_rfe.RelativeHybridTopologyProtocol(settings)
 
 Choose a force field that is sufficiently accurate for your molecules, and confirm its suitability in advance.
-You can also use custom parameters, see the :doc:`bespoke force field how-to guide </how_to_guides/bespoke_parameters>` for more information.
+You can also use custom parameters; see the :doc:`bespoke force field how-to guide </how_to_guides/bespoke_parameters>` for more information.
 
 For all available force field settings, see :class:`.OpenMMSystemGeneratorFFSettings`.
 
@@ -97,7 +116,7 @@ Cofactors and other retained molecules
 --------------------------------------
 
 Noncovalent cofactors prepared as :class:`.SmallMoleculeComponent`\s use the
-same small-molecule force field and partial charge workflow as ligands. Therefore you should use consistent cofactor
+same small-molecule force field and partial charge workflow as ligands. Therefore, you should use consistent cofactor
 parameters and charges across the calculations being compared. See
 :ref:`prep_cofactors` for preparation requirements and limitations.
 
@@ -138,7 +157,7 @@ method used when charges need to be assigned during protocol setup. The ``backen
      - Description
      - Backend
    * - ``am1bcc``
-     - AM1-BCC (default) charges are generated at the input conformer.
+     - AM1-BCC charges (the default) are generated at the input conformer.
      - ``ambertools`` or ``openeye``
    * - ``am1bccelf10``
      - AM1-BCC with ELF10 conformer selection. Setting
