@@ -147,12 +147,13 @@ def _test_worker_sigterm(conn, warehouse_path, taskdb_path):
 
     with mock.patch("openfecli.commands.run_task._build_worker", return_value=mock_worker):
         result = runner.invoke(
-            run_task, ["--warehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
+            run_task, ["--waehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
         )
-        conn.send(result)
-        conn.close()
+        # conn.send((result.exit_code, result.stderr))
+        # conn.close()
 
 
+# TODO: add a timeout for this?
 def test_worker_raises_when_sigterm(tmp_path):
     """TODO: this is incomplete, so far only kills a process, doesn't capture correctly."""
     warehouse_path = tmp_path / "warehouse"
@@ -160,11 +161,12 @@ def test_worker_raises_when_sigterm(tmp_path):
     taskdb_path = tmp_path / "tasks.db"
     taskdb_path.touch()
 
-    parent_conn, child_conn = Pipe()
+    parent_conn, child_conn = Pipe(duplex=False)
     process = Process(target=_test_worker_sigterm, args=(child_conn, warehouse_path, taskdb_path))
     process.start()
-    result = parent_conn.recv()
-    process.join(timeout=5)
+    process.join(timeout=10)
+    assert parent_conn.poll(), "CLI call did not return a result"
+    result_exit_code, result_stderr = parent_conn.recv()
     assert not process.is_alive()
-    assert result.exit_code == 1
-    assert "with signal number: 15" in str(result.stderr)
+    assert result_exit_code == 1
+    assert "with signal number: 15" in str(result_stderr)
