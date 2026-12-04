@@ -121,9 +121,7 @@ def test_converter_preserves_exception_distance_policy(monkeypatch, periodic, ch
             MonteCarloBarostat=mm.MonteCarloBarostat,
         ),
     )
-    monkeypatch.setattr(
-        cupo_backend, "load_converter", lambda: (SimpleNamespace(convert_to_plugin=convert), {})
-    )
+    monkeypatch.setattr(cupo_backend, "convert_to_plugin", convert)
     positions = np.array([[0, 0, 0], [0.2, 0, 0]]) * unit.nanometer
     if change_policy:
         with pytest.raises(UnsupportedCuPOSystem, match="exception-distance policy"):
@@ -732,18 +730,15 @@ def test_fusion_requires_matching_source_pair_force_groups(native_group, custom_
         assert validate_cupo_configuration(system=source).getForceGroup() == native_group
 
 
-def test_example_restart_rejects_changed_converter_helper(example_runner, tmp_path, monkeypatch):
-    import json
-
+def test_example_restart_rejects_changed_converter(example_runner, tmp_path, monkeypatch):
     example = example_runner
-    recorded = {"sha256": "same-converter", "helpers": {"data/datasets.py": "old"}}
-    (tmp_path / "run.json").write_text(json.dumps({"backend": "cupo", "converter": recorded}))
+    recorded = example.converter_metadata()
+    changed = dict(recorded, sha256="changed")
+    (tmp_path / "run.json").write_text(json.dumps({"backend": "cupo", "converter": changed}))
     monkeypatch.setitem(sys.modules, "nv_openmm_plugin", SimpleNamespace())
-    changed = {"sha256": "same-converter", "helpers": {"data/datasets.py": "changed"}}
-    monkeypatch.setattr(example, "load_converter", lambda: (None, changed))
     with pytest.raises(RuntimeError, match="Converter changed"):
         example._load_run_metadata(SimpleNamespace(output=tmp_path))
-    monkeypatch.setattr(example, "load_converter", lambda: (None, recorded))
+    (tmp_path / "run.json").write_text(json.dumps({"backend": "cupo", "converter": recorded}))
     assert example._load_run_metadata(SimpleNamespace(output=tmp_path))["converter"] == recorded
 
 
@@ -757,18 +752,16 @@ def test_native_reciprocal_group_matches_primary_or_default(group):
     assert validate_cupo_configuration(system=source) is not None
 
 
-def test_native_split_reciprocal_group_rejected_before_plugin_import(monkeypatch):
+def test_native_split_reciprocal_group_rejected_before_plugin_import():
     source = _make_periodic_system()
     source.getForce(0).setReciprocalSpaceForceGroup(1)
-    monkeypatch.setenv("OPENFE_CUPO_SOURCE", "/definitely-unavailable-converter")
     with pytest.raises(UnsupportedCuPOSystem, match="reciprocal-space force group"):
         convert_system(source, backend="cupo", positions=np.zeros((2, 3)) * unit.nanometer)
 
 
-def test_reciprocal_only_source_rejected_before_plugin_import(monkeypatch):
+def test_reciprocal_only_source_rejected_before_plugin_import():
     source = _make_periodic_system()
     source.getForce(0).setIncludeDirectSpace(False)
-    monkeypatch.setenv("OPENFE_CUPO_SOURCE", "/definitely-unavailable-converter")
     with pytest.raises(UnsupportedCuPOSystem, match="IncludeDirectSpace=False"):
         convert_system(source, backend="cupo", positions=np.zeros((2, 3)) * unit.nanometer)
 

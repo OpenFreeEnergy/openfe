@@ -32,7 +32,8 @@ from openfe.protocols.openmm_rfe._rfe_utils.lambdaprotocol import (
     RelativeAlchemicalState,
 )
 from openfe.protocols.openmm_rfe._rfe_utils.multistate import HybridRepexSampler
-from openfe.protocols.openmm_utils.cupo_backend import convert_system, load_converter
+from openfe.protocols.openmm_utils import _cupo_converter
+from openfe.protocols.openmm_utils.cupo_backend import convert_system
 from openfe.protocols.openmm_utils.serialization import deserialize
 
 CHECKPOINT_INTERVAL = 10
@@ -45,6 +46,12 @@ DEFAULT_PRESSURE_BAR = 1
 DEFAULT_ITERATIONS = 100
 DEFAULT_WARMUP_ITERATIONS = 20
 COLLISION_RATE_PER_PS = 1
+
+
+def converter_metadata():
+    """Identify the vendored converter source used for this run."""
+    path = Path(_cupo_converter.__file__)
+    return {"module": _cupo_converter.__name__, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def parse_arguments(argv=None):
@@ -178,7 +185,7 @@ def create_fresh_run(args, comm, rank):
                 p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in [args.prepared_system, args.prepared_states, args.lambda_schedule]
             },
-            "converter": load_converter()[1] if backend == "cupo" else None,
+            "converter": converter_metadata() if backend == "cupo" else None,
             "status": "created",
             "restarts": [],
             "convergence_claim": False,
@@ -194,10 +201,7 @@ def _load_run_metadata(args):
     if result["backend"] == "cupo":
         import nv_openmm_plugin  # Register XML types before checkpoint/analysis reads.
 
-        current = load_converter()[1]
-        if current["sha256"] != result["converter"]["sha256"] or current.get(
-            "helpers", {}
-        ) != result["converter"].get("helpers", {}):
+        if converter_metadata()["sha256"] != result["converter"]["sha256"]:
             raise RuntimeError("Converter changed since the run was created")
     return result
 

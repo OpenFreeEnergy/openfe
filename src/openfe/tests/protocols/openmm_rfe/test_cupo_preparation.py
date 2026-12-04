@@ -7,7 +7,6 @@ exercise CUDA forces, minimization, dynamics or scientific convergence.
 """
 
 import importlib.util
-import os
 from collections import Counter
 
 import openmm as mm
@@ -27,10 +26,8 @@ from openfe.protocols.openmm_utils.cupo_backend import is_cupo_system
 from openfe.protocols.openmm_utils.serialization import deserialize
 
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("OPENFE_CUPO_SOURCE")
-    or not os.environ.get("OPENFE_CUPO_CONVERTER_SHA256")
-    or importlib.util.find_spec("nv_openmm_plugin") is None,
-    reason="Set compatible external cuPO source/hash and expose the real plugin",
+    importlib.util.find_spec("nv_openmm_plugin") is None,
+    reason="Expose the real cuPO plugin",
 )
 
 

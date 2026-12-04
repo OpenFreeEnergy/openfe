@@ -1,26 +1,21 @@
 # Copyright (c) 2026 NVIDIA CORPORATION
 # SPDX-License-Identifier: MIT
-"""Internal RBFE integration using the separately installed cuPO converter.
+"""Internal RBFE integration using the cuPO converter.
 
-This module does not vendor cuPO source. Standard OpenMM does not import cuPO.
+The nonbonded conversion is vendored in ``_cupo_converter``; the cuPO plugin
+itself is installed separately. Standard OpenMM does not import cuPO.
 Only the tested native-exception, whole-molecule configuration is supported.
 """
 
 from __future__ import annotations
 
-import ast
-import hashlib
-import importlib.util
-import json
 import math
-import os
-import sys
 import types
-from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import openmm as mm
 
+from ._cupo_converter import convert_to_plugin
 from ._cupo_geometry import bonded_components, check_exception_geometry, exception_pairs
 
 if TYPE_CHECKING:
@@ -73,161 +68,6 @@ def is_cupo_system(system: mm.System) -> bool:
     from nv_openmm_plugin import NonbondedForce
 
     return any(isinstance(force, NonbondedForce) for force in forces)
-
-
-def load_converter() -> tuple[types.ModuleType, dict[str, str | dict[str, str]]]:
-    """Load the pinned external converter and its declared source helpers.
-
-    Returns
-    -------
-    converter : types.ModuleType
-        Initialized converter module, reused only while its source identity
-        matches the verified checkout files.
-    metadata : dict
-        Converter path, converter SHA256 and helper path-to-SHA256 mapping.
-
-    Raises
-    ------
-    RuntimeError
-        If the source selection or required fingerprints are missing, helper
-        files are missing, or actual hashes differ from the supplied pins.
-    OSError
-        If a selected source file cannot be read.
-
-    Notes
-    -----
-    Source selection and trusted fingerprints come from ``OPENFE_CUPO_SOURCE``,
-    ``OPENFE_CUPO_CONVERTER_SHA256`` and ``OPENFE_CUPO_HELPERS_SHA256``.
-    Verification covers these source files, not the installed plugin, binary
-    dependencies or datasets. Execution is not sandboxed. Exceptions and
-    interruptions propagate after private-module cleanup. The temporary
-    process-global benchmark-helper cache exchange is not thread-safe.
-    """
-    source = os.environ.get("OPENFE_CUPO_SOURCE")
-    if not source:
-        raise RuntimeError("Set OPENFE_CUPO_SOURCE to the compatible cuPO source checkout")
-    expected = os.environ.get("OPENFE_CUPO_CONVERTER_SHA256")
-    if not expected:
-        raise RuntimeError("Set OPENFE_CUPO_CONVERTER_SHA256 to the trusted converter fingerprint")
-    path = Path(source).expanduser().resolve() / "data" / "tyk2_alchemical.py"
-    if not path.is_file():
-        raise RuntimeError(f"cuPO optimized converter not found: {path}")
-    source_bytes = path.read_bytes()
-    digest = hashlib.sha256(source_bytes).hexdigest()
-    if digest != expected:
-        raise RuntimeError("cuPO converter SHA256 does not match the requested source pin")
-    # Public cuPO's converter uses package-relative imports. Give the selected
-    # data directory a private namespace without executing data/__init__.py or
-    # adding a generic `data` package to sys.path. Include its imported helpers
-    # and source location in the identity so two checkouts cannot share helpers.
-    imports_datasets = any(
-        isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == "datasets"
-        for node in ast.walk(ast.parse(source_bytes))
-    )
-    helper_paths = (
-        (
-            ("datasets", path.parent / "datasets.py"),
-            (
-                "_benchmark_systems",
-                path.parents[1] / "plugins/openmm/python/nv_openmm_plugin/_benchmark_systems.py",
-            ),
-        )
-        if imports_datasets
-        else ()
-    )
-    for module_name, helper in helper_paths:
-        if not helper.is_file():
-            raise RuntimeError(f"cuPO converter requires helper source: {helper}")
-    helper_sources = {
-        module_name: (helper, helper.read_bytes()) for module_name, helper in helper_paths
-    }
-    helpers = {
-        str(helper.relative_to(path.parents[1])): hashlib.sha256(payload).hexdigest()
-        for helper, payload in helper_sources.values()
-    }
-    # Verify all checkout-local source before executing any of it. These pins
-    # must come from a trusted record, rather than the unchecked checkout.
-    try:
-        expected_helpers = json.loads(os.environ.get("OPENFE_CUPO_HELPERS_SHA256", "{}"))
-    except json.JSONDecodeError as error:
-        raise RuntimeError(
-            "OPENFE_CUPO_HELPERS_SHA256 must be a JSON object of source hashes"
-        ) from error
-    if not isinstance(expected_helpers, dict) or expected_helpers != helpers:
-        raise RuntimeError(
-            "cuPO helper SHA256 pins do not match; set OPENFE_CUPO_HELPERS_SHA256 "
-            "to the trusted JSON object of helper paths and hashes"
-        )
-    identity = hashlib.sha256(
-        repr((str(path), digest, sorted(helpers.items()))).encode()
-    ).hexdigest()
-    package_name = "_openfe_cupo_source_" + identity
-    name = package_name + ".tyk2_alchemical"
-    if name not in sys.modules:
-        package = types.ModuleType(package_name)
-        # Only verified, preloaded modules belong to this private package.
-        # Normal imports must not discover additional checkout source or pyc.
-        package.__path__ = []
-        package.__package__ = package_name
-        sys.modules[package_name] = package
-
-        def execute_source(module_name: str, source_path: Path, payload: bytes) -> types.ModuleType:
-            """Register a module and execute the verified source bytes.
-
-            Parameters
-            ----------
-            module_name : str
-                Qualified name within the private converter package.
-            source_path : pathlib.Path
-                Source location used for module metadata and tracebacks.
-            payload : bytes
-                Already verified source to compile and execute.
-
-            Returns
-            -------
-            types.ModuleType
-                Initialized module registered under ``module_name``.
-
-            Notes
-            -----
-            The caller removes partial modules if execution fails or is
-            interrupted; this helper propagates the original exception.
-            """
-            spec = importlib.util.spec_from_file_location(module_name, source_path)
-            assert spec is not None, f"Could not create cuPO module spec for {source_path}"
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[module_name] = module
-            # Execute exactly the fingerprinted bytes: timestamp pyc files can
-            # contain old code after a same-size, same-mtime source replacement.
-            exec(compile(payload, str(source_path), "exec"), module.__dict__)
-            return module
-
-        # datasets.py uses this fixed cache key for its file-loaded helper.
-        # Scope that import to this source and restore any caller-owned entry.
-        helper_cache_key = "_cupo_data_benchmark_systems"
-        previous_helper = sys.modules.pop(helper_cache_key, None)
-        try:
-            if "_benchmark_systems" in helper_sources:
-                helper, payload = helper_sources["_benchmark_systems"]
-                sys.modules[helper_cache_key] = execute_source(
-                    package_name + "._benchmark_systems", helper, payload
-                )
-            if "datasets" in helper_sources:
-                helper, payload = helper_sources["datasets"]
-                execute_source(package_name + ".datasets", helper, payload)
-            execute_source(name, path, source_bytes)
-        except BaseException:
-            # Interrupted imports must not become successful cached imports.
-            # Clean the private namespace, then propagate the original failure.
-            for loaded in tuple(sys.modules):
-                if loaded == package_name or loaded.startswith(package_name + "."):
-                    sys.modules.pop(loaded, None)
-            raise
-        finally:
-            sys.modules.pop(helper_cache_key, None)
-            if previous_helper is not None:
-                sys.modules[helper_cache_key] = previous_helper
-    return sys.modules[name], {"converter": str(path), "sha256": digest, "helpers": helpers}
 
 
 def validate_cupo_configuration(
@@ -366,22 +206,21 @@ def _convert_nonbonded(
     plugin : types.ModuleType
         Installed cuPO binding exposing nonbonded conversion constants.
     method : str
-        Electrostatics method passed to the pinned converter.
+        Electrostatics method passed to the vendored converter.
 
     Returns
     -------
     result : openmm.System
         Converted clone of the source system.
     target : nv_openmm_plugin.NonbondedForce
-        Fused nonbonded force returned by the external converter.
+        Fused nonbonded force returned by the vendored converter.
 
     Notes
     -----
-    Converter loading and conversion failures propagate to the caller.
+    Conversion failures propagate to the caller.
     """
-    converter, _ = load_converter()
     result = mm.XmlSerializer.deserialize(mm.XmlSerializer.serialize(system))
-    target = converter.convert_to_plugin(
+    target = convert_to_plugin(
         result, box_safety_factor=plugin.NonbondedForce.AutoBoxSafety, method=method
     )
     return result, target
@@ -488,7 +327,7 @@ def convert_system(
     Notes
     -----
     The stock path performs no cuPO validation or import. The cuPO path fuses
-    nonbonded terms through the pinned external converter and replaces isotropic
+    nonbonded terms through the vendored converter and replaces isotropic
     barostats with plugin barostats. Prolate is an intentional method choice.
     """
     if backend == "stock":
