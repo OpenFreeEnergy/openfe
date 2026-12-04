@@ -75,6 +75,7 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
         # sys.exit(128 + signum)
         sys.exit(1)
 
+    # signal.signal() returns the _previous_ behavior
     previous_sigterm_handler = signal.signal(signal.SIGTERM, _sigterm_to_exit)
 
     try:
@@ -82,8 +83,11 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
         execution = worker.execute_unit(scratch=scratch)
     except BaseException as exc:
         write(traceback.format_exc())
-        raise click.ClickException(f"Task execution failed: {exc}") from exc
+        raise click.ClickException(
+            f"Task execution failed: {exc}"
+        ) from exc  # TODO: make sure this returns 1 exit code
     finally:
+        # turn off sigterm handling
         signal.signal(signal.SIGTERM, previous_sigterm_handler)
 
     if execution is None:
