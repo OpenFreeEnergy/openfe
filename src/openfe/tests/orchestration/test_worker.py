@@ -58,6 +58,7 @@ def worker_with_empty_db(tmp_path) -> Worker:
 
 @pytest.fixture
 def worker_with_real_db(tmp_path, dummy_abfe_transformation) -> Worker:
+    # TODO: this isn't used, but I have a feeling we're going to want it soon
     warehouse_root = tmp_path / "warehouse"
     db_path = tmp_path / "tasks.db"
     network = gufe.AlchemicalNetwork([dummy_abfe_transformation])
