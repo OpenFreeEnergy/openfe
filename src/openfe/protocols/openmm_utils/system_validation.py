@@ -11,7 +11,6 @@ from typing import Optional
 
 import numpy as np
 import openmm
-from openmmforcefields.generators import GAFFTemplateGenerator, EspalomaTemplateGenerator
 from gufe import (
     BaseSolventComponent,
     ChemicalSystem,
@@ -26,6 +25,7 @@ from gufe.components.errors import ComponentValidationError
 from gufe.protocols.errors import ProtocolValidationError
 from openff.toolkit import ForceField
 from openff.units import unit as offunit
+from openmmforcefields.generators import EspalomaTemplateGenerator, GAFFTemplateGenerator
 
 from openfe.protocols.openmm_utils.omm_settings import OpenFFPartialChargeSettings
 
@@ -437,8 +437,10 @@ def validate_nondeterministic_charges(
     # check if the partial charge method/force field uses a deterministic charge method
     if (
         charge_settings.partial_charge_method != "forcefield"
-        or small_molecule_forcefield in EspalomaTemplateGenerator.INSTALLED_FORCEFIELDS  # check if esploma is requested
-        or small_molecule_forcefield in GAFFTemplateGenerator.INSTALLED_FORCEFIELDS  # check if gaff is requested
+        or small_molecule_forcefield
+        in EspalomaTemplateGenerator.INSTALLED_FORCEFIELDS  # check if esploma is requested
+        or small_molecule_forcefield
+        in GAFFTemplateGenerator.INSTALLED_FORCEFIELDS  # check if gaff is requested
     ):
         errors = list(smcs_missing_charges)
 
