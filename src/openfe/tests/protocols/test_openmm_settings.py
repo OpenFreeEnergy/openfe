@@ -109,3 +109,9 @@ class TestOpenMMEngineSettings:
     def test_fail_platform(self):
         with pytest.raises(ValueError, match="OpenMM compute backends"):
             _ = omm_settings.OpenMMEngineSettings(compute_platform="foo")
+
+    def test_standard_engine_serialized_fields(self):
+        # Shared settings retain the upstream shape and do not change non-RBFE keys.
+        settings = omm_settings.OpenMMEngineSettings()
+        assert settings.model_dump() == {"compute_platform": "cuda", "gpu_device_index": None}
+        assert settings.model_dump_json() == '{"compute_platform":"cuda","gpu_device_index":null}'

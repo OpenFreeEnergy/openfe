@@ -1,5 +1,6 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 """Equilibrium Relative Free Energy Protocol input settings.
 
 This module implements the necessary settings necessary to run relative free
@@ -28,6 +29,7 @@ from openfe.protocols.openmm_utils.omm_settings import (
     OpenFFPartialChargeSettings,
     OpenMMEngineSettings,
     OpenMMSolvationSettings,
+    RBFEEngineSettings,
 )
 
 
@@ -145,8 +147,16 @@ class RelativeHybridTopologyProtocolSettings(Settings):
     """
 
     # MD Engine things
-    engine_settings: OpenMMEngineSettings
+    engine_settings: RBFEEngineSettings
     """Settings specific to the OpenMM engine such as the compute platform."""
+
+    @field_validator("engine_settings", mode="before")
+    @classmethod
+    def accept_standard_engine_settings(cls, value):
+        """Retain callers supplying the original standard-engine settings type."""
+        if isinstance(value, OpenMMEngineSettings) and not isinstance(value, RBFEEngineSettings):
+            return value.model_dump()
+        return value
 
     # Sampling State defining things
     integrator_settings: IntegratorSettings

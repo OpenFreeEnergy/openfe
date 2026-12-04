@@ -1,3 +1,4 @@
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 [build-system]
 build-backend = "setuptools.build_meta"
 requires = [
@@ -10,7 +11,7 @@ name = "openfe"
 description = ""
 readme = "README.md"
 license = "MIT"
-license-files = [ "LICENSE" ]
+license-files = [ "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md" ]
 authors = [ { name = "The OpenFE developers", email = "openfreeenergy@omsf.io" } ]
 requires-python = ">=3.11,<3.15"
 classifiers = [

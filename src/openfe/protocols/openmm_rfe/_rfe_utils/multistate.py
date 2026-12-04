@@ -1,3 +1,4 @@
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 #############################################################################
 # HYBRID SYSTEM SAMPLERS
 #############################################################################
@@ -133,7 +134,9 @@ class HybridCompatibilityMixin:
             # now generating a sampler_state for each thermodyanmic state,
             # with relaxed positions
             # Note: remove once  choderalab/openmmtools#672 is completed
-            minimize(compound_thermostate_copy, sampler_state,
+            minimization_state = self._prepare_minimization_state(
+                compound_thermostate_copy, lambda_val, lambda_protocol)
+            minimize(minimization_state, sampler_state,
                      max_iterations=minimization_steps,
                      platform_name=minimization_platform)
             sampler_state_list.append(copy.deepcopy(sampler_state))
@@ -164,6 +167,10 @@ class HybridCompatibilityMixin:
         else:
             self.create(thermodynamic_states=thermodynamic_state_list,
                         sampler_states=sampler_state_list, storage=reporter)
+
+    def _prepare_minimization_state(self, state, lambda_value, lambda_protocol):
+        """Select the state used for initial coordinate minimization."""
+        return state
 
 
 class HybridRepexSampler(HybridCompatibilityMixin,

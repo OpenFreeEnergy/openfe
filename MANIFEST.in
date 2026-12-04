@@ -1,3 +1,4 @@
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 recursive-include src/openfe/tests/data/ *.sdf
 recursive-include src/openfe/tests/data/ *.bz2
 recursive-include src/openfe/tests/data/ *.csv
@@ -16,3 +17,23 @@ include src/openfecli/tests/commands/test_gather/*.tsv
 recursive-include src/openfecli/tests/ *.sdf
 recursive-include src/openfecli/tests/ *.pdb
 include src/openfe/tests/data/openmm_rfe/vacuum_nocoord.nc
+
+
+# Optional cuPO runner and user documentation; studies are separate attachments.
+include news/cupo-rbfe-prototype.rst
+include examples/cupo_rbfe/README.md
+include examples/cupo_rbfe/run.py
+include examples/cupo_rbfe/converter-helpers.json
+recursive-include examples/cupo_rbfe/tests *.py
+prune examples/cupo_rbfe/docs
+include examples/cupo_rbfe/docs/building-public-cupo.md
+include examples/cupo_rbfe/docs/dependencies.md
+include examples/cupo_rbfe/docs/integration.md
+include examples/cupo_rbfe/docs/licensing.md
+include examples/cupo_rbfe/docs/public-reproducer.md
+include examples/cupo_rbfe/docs/running.md
+include examples/cupo_rbfe/docs/validation.md
+prune examples/cupo_rbfe/evidence
+prune examples/cupo_rbfe/results
+exclude examples/cupo_rbfe/dependencies.json
+exclude examples/cupo_rbfe/validation.json
