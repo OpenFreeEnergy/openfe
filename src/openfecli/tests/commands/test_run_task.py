@@ -156,7 +156,7 @@ def test_worker_raises_when_sigterm(tmp_path):
     taskdb_path = tmp_path / "tasks.db"
     taskdb_path.touch()
 
-    process = Process(target=_test_worker_sigkill, args=(warehouse_path, taskdb_path))
+    process = Process(target=_test_worker_sigterm, args=(warehouse_path, taskdb_path))
     process.start()
     process.join(timeout=30)
     assert not process.is_alive()
