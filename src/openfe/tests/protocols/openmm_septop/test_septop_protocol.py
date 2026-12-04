@@ -41,6 +41,10 @@ from openfe.protocols.openmm_septop import (
     SepTopSolventSetupUnit,
 )
 from openfe.protocols.openmm_utils import charge_generation
+from openfe.protocols.openmm_utils.charge_generation import (
+    HAS_NAGL,
+    HAS_OPENEYE,
+)
 from openfe.protocols.openmm_utils.serialization import deserialize
 from openfe.protocols.restraint_utils.geometry.boresch import BoreschRestraintGeometry
 from openfe.protocols.restraint_utils.geometry.utils import get_aromatic_rings
@@ -618,6 +622,10 @@ def test_virtual_sites_no_reassign(
         )  # fmt: skip
 
 
+@pytest.mark.skipif(
+    HAS_OPENEYE,
+    reason="cannot use NAGL when OpenEye is installed but not used in the OpenFF registry",
+)
 @pytest.mark.parametrize(
     "cutoff",
     [1.0 * offunit.nanometer, 12.0 * offunit.angstrom, 0.9 * offunit.nanometer],
