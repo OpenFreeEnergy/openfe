@@ -15,4 +15,5 @@ include src/openfecli/tests/data/*.tar.gz
 include src/openfecli/tests/commands/test_gather/*.tsv
 recursive-include src/openfecli/tests/ *.sdf
 recursive-include src/openfecli/tests/ *.pdb
+recursive-include src/openfecli/tests/ *.mol2
 include src/openfe/tests/data/openmm_rfe/vacuum_nocoord.nc

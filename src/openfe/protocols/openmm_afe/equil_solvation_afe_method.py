@@ -407,6 +407,8 @@ class AbsoluteSolvationProtocol(gufe.Protocol):
         system_validation.validate_nondeterministic_charges(
             stateB, small_ff, self.settings.partial_charge_settings
         )
+        # make sure the solvent and vacuum force field settings match
+        self.settings.model_validate(self.settings)
 
         # Validate the lambda schedule
         self._validate_lambda_schedule(
@@ -473,9 +475,6 @@ class AbsoluteSolvationProtocol(gufe.Protocol):
             self.settings.solvent_forcefield_settings.hydrogen_mass,
             self.settings.integrator_settings.timestep,
         )
-
-        # make sure the solvent and vacuum force field settings match
-        self.settings.model_validate(self.settings)
 
     def _create(
         self,

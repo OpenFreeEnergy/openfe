@@ -1822,3 +1822,15 @@ class TestChargeValidation:
                 small_molecule_forcefield="my_very_fancy_forcefield",
                 charge_settings=omm_settings.OpenFFPartialChargeSettings(),
             )
+
+    def test_openff_local_file_with_conflicting_name(self, benzene_no_charge_system, tmp_path):
+        # make sure that local offxml files with gaff or esploma in the name can be validated correctly
+        ff_file = tmp_path / "openff_gaff_comp-2.3.0.offxml"
+        ff = ForceField("openff-2.3.0.offxml")
+        ff.to_file(ff_file)
+        # validation should pass since the force field has a NAGL handler and the molecule has no charges
+        system_validation.validate_nondeterministic_charges(
+            benzene_no_charge_system,
+            small_molecule_forcefield=str(ff_file),
+            charge_settings=omm_settings.OpenFFPartialChargeSettings(),
+        )
