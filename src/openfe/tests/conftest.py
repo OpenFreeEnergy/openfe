@@ -40,6 +40,16 @@ from openfe.protocols.openmm_utils.serialization import deserialize
 from openfe.tests.protocols.openmm_rfe.helpers import make_htf
 
 
+# Skip AmberTools dependent tests when explicitly requested.
+OFE_NO_AMBERTOOLS_TESTS = (
+    os.getenv("OFE_NO_AMBERTOOLS_TESTS", default="false").lower() == "true"
+)
+
+requires_ambertools = pytest.mark.skipif(
+    OFE_NO_AMBERTOOLS_TESTS,
+    reason="AmberTools tests explicitly disabled",
+)
+
 class SlowTests:
     """Plugin for handling fixtures that skips slow tests
 
