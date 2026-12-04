@@ -136,7 +136,7 @@ def test_worker_raises_when_execution_throws():
         assert "Task execution failed: boom" in result.output
 
 
-def _test_worker_sigkill(warehouse_path, taskdb_path):
+def _test_worker_sigterm(warehouse_path, taskdb_path):
     runner = CliRunner()
 
     pid = os.getpid()
