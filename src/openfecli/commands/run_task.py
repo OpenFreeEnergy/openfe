@@ -71,9 +71,7 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
     worker = _build_worker(warehouse_path, task_db_path)
 
     def _sigterm_to_exit(signum, frame):
-        # Turn SIGTERM into SystemExit
-        # sys.exit(128 + signum)
-        sys.exit(1)
+        raise SystemError(f"System error occurred with signal number: {signum}")
 
     # signal.signal() returns the _previous_ behavior
     previous_sigterm_handler = signal.signal(signal.SIGTERM, _sigterm_to_exit)
@@ -83,9 +81,7 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
         execution = worker.execute_unit(scratch=scratch)
     except BaseException as exc:
         write(traceback.format_exc())
-        raise click.ClickException(
-            f"Task execution failed: {exc}"
-        ) from exc  # TODO: make sure this returns 1 exit code
+        raise click.ClickException(f"Task execution failed: {exc}") from exc
     finally:
         # turn off sigterm handling
         signal.signal(signal.SIGTERM, previous_sigterm_handler)
