@@ -159,11 +159,10 @@ class Worker:
 
     def _checkout_task(self) -> tuple[TaskStatusDB, str | None]:
         """Load this Warehouse's task_db and attempt to check out one available task.
-        If no tasks are available, return None.
 
         Returns
         -------
-        tuple[TaskStatusDB, str] | None
+        tuple[TaskStatusDB, str | None]
             The open database connection, checked-out task ID.
             The caller is responsible for calling ``mark_task_completed`` on the
             returned database using the returned task ID.
