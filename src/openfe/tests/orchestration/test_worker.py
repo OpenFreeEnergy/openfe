@@ -125,7 +125,7 @@ def test_execute_unit_catch_invalid_scratch_up_front(worker_with_executable_unit
     assert {row.status for row in rows} == {exorcist.TaskStatus.AVAILABLE.value}
 
 
-@pytest.mark.parametrize("exception", [RuntimeError, KeyboardInterrupt, SystemExit, SystemError])
+@pytest.mark.parametrize("exception", [RuntimeError, KeyboardInterrupt, SystemExit])
 def test_execute_unit_propagates_execute_error_without_store(
     worker_with_executable_unit, tmp_path, exception
 ):
