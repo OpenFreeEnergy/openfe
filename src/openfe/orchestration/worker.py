@@ -165,7 +165,6 @@ class Worker:
         -------
         tuple[TaskStatusDB, str] | None
             The open database connection, checked-out task ID.
-            Returns ``None`` if no task is currently available.
             The caller is responsible for calling ``mark_task_completed`` on the
             returned database using the returned task ID.
 
