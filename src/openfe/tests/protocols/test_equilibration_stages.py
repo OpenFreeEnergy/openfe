@@ -1,9 +1,12 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
 import pytest
+from openff.units import unit
 
 from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
+    get_max_restraint_spring_constant,
+    get_restraint_lambda,
     get_stage_progress,
 )
 
@@ -55,3 +58,58 @@ def test_empty_schedule():
 def test_negative_steps_rejected():
     with pytest.raises(ValueError, match="negative number of steps"):
         _stage("NVT", -1)
+
+
+KCAL_A2 = unit.kilocalorie_per_mole / unit.angstrom**2
+
+
+def _restrained_stage(name, spring_constant):
+    return EquilibrationStage(
+        name=name,
+        steps=10,
+        barostat=False,
+        reinitialize_velocities=True,
+        restraint_spring_constant=spring_constant,
+    )
+
+
+@pytest.mark.parametrize(
+    "spring_constant, errmsg",
+    [
+        pytest.param(-1 * KCAL_A2, "cannot be negative", id="negative"),
+        pytest.param(5.0, "compatible with", id="no units"),
+    ],
+)
+def test_invalid_restraint_spring_constant(spring_constant, errmsg):
+    with pytest.raises(ValueError, match=errmsg):
+        _restrained_stage("NVT", spring_constant)
+
+
+@pytest.mark.parametrize(
+    "spring_constants, expected",
+    [
+        pytest.param([None, None], None, id="unrestrained"),
+        pytest.param([0 * KCAL_A2, None], None, id="zero is unrestrained"),
+        pytest.param([0.2 * KCAL_A2, None, 1 * KCAL_A2], 1 * KCAL_A2, id="largest"),
+    ],
+)
+def test_get_max_restraint_spring_constant(spring_constants, expected):
+    stages = [_restrained_stage(f"stage {i}", k) for i, k in enumerate(spring_constants)]
+    assert get_max_restraint_spring_constant(stages) == expected
+
+
+@pytest.mark.parametrize(
+    "spring_constant, expected",
+    [
+        pytest.param(1 * KCAL_A2, 0.2, id="fraction"),
+        pytest.param(None, 0.0, id="unrestrained"),
+        # 500 kcal/mol/nm**2 is the same spring constant as 5 kcal/mol/A**2
+        pytest.param(500 * unit.kilocalorie_per_mole / unit.nanometer**2, 1.0, id="units"),
+    ],
+)
+def test_get_restraint_lambda(spring_constant, expected):
+    restraint_lambda = get_restraint_lambda(
+        stage=_restrained_stage("NPT", spring_constant),
+        max_spring_constant=5 * KCAL_A2,
+    )
+    assert restraint_lambda == pytest.approx(expected)

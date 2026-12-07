@@ -64,6 +64,8 @@ from openfe.protocols.openmm_utils.base_equilibration import (
 from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
     StageProgress,
+    get_max_restraint_spring_constant,
+    get_restraint_lambda,
     get_stage_progress,
 )
 from openfe.protocols.openmm_utils.offmolecule_utils import (
@@ -76,6 +78,10 @@ from openfe.protocols.openmm_utils.offmolecule_utils import (
 from openfe.protocols.openmm_utils.omm_settings import (
     BasePartialChargeSettings,
     FemtosecondQuantity,
+)
+from openfe.protocols.restraint_utils.openmm.positional_restraints import (
+    get_restrained_system,
+    set_positional_restraint_lambda,
 )
 from openfe.utils import log_system_probe, without_oechem_backend
 
@@ -482,12 +488,17 @@ class PlainMDUnitMixin:
         barostat_frequency: Quantity,
         output_settings: MDOutputSettings,
         output_path: pathlib.Path | None,
+        max_restraint_spring_constant: Quantity | None,
         verbose: bool,
     ) -> None:
         """Run the remaining steps of one equilibration stage.
 
         Velocities are drawn only if the stage asks for it and starts in this
         run; resuming part-way through a stage keeps the checkpoint velocities.
+
+        If the System has positional restraints (``max_restraint_spring_constant``
+        is not None), they are scaled to the stage's spring constant before
+        the stage runs, including when resuming part-way through it.
         """
         stage = progress.stage
         if progress.steps_remaining == 0:
@@ -495,6 +506,16 @@ class PlainMDUnitMixin:
 
         if verbose:
             logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
+
+        if max_restraint_spring_constant is not None:
+            restraint_lambda = get_restraint_lambda(stage=stage, max_spring_constant=max_restraint_spring_constant)
+            set_positional_restraint_lambda(context=simulation.context, lambda_value=restraint_lambda)
+            if verbose:
+                logger.info(
+                    f"{stage.name} positional restraints: "
+                    f"{stage.restraint_spring_constant} (lambda={restraint_lambda:g})"
+                )
+
         PlainMDUnitMixin._run_dynamics(
             simulation=simulation,
             steps=progress.steps_remaining,
@@ -1052,6 +1073,15 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     must construct their own Systems, parameters, and equilibration schedules.
     """
 
+    def _get_restrained_atoms(self, *, state_input: EquilibrationInput) -> list[int]:
+        """The atoms to restrain in stages with positional restraints.
+
+        PlainMD's schedule has no restrained stages yet, so this is only
+        called by schedules that restrain atoms.
+        """
+
+        raise NotImplementedError("PlainMDEquilibrationUnit does not select atoms to restrain yet")
+
     def _execute(
         self,
         ctx: gufe.Context,
@@ -1134,6 +1164,12 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         A stage that starts in this run draws new velocities if it asks for
         them, as NVT and NPT do in the original PlainMD implementation.
         The production unit manages its own checkpoint separately.
+
+        If any stage has positional restraints, they are added to a copy of
+        the System, tied to the input positions, and minimization uses the
+        largest spring constant in the schedule. The equilibrated State is
+        saved without the restraint parameter, so production loads it into
+        the unrestrained System.
         """
         if state_kwargs:
             raise TypeError(f"Unexpected equilibration arguments: {', '.join(state_kwargs)}")
@@ -1148,14 +1184,27 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         output_settings = protocol_settings.output_settings
         integrator_settings = protocol_settings.integrator_settings
 
+        stages = self._get_stages( equil_steps_nvt = equil_steps_nvt, equil_steps_npt = equil_steps_npt)
+        max_restraint_spring_constant = get_max_restraint_spring_constant(
+            stages)
+        system = state_input.system
+        if max_restraint_spring_constant is not None:
+            system = get_restrained_system(
+                system=system,
+                reference_positions=state_input.positions,
+                restrained_atoms=self._get_restrained_atoms(
+                    state_input=state_input),
+                spring_constant=max_restraint_spring_constant,
+            )
+
         simulation, integrator = self._create_simulation(
-            system=state_input.system,
+            system=system,
             topology=state_input.topology,
             protocol_settings=protocol_settings,
         )
         try:
             if dry:
-                return {"debug": {"system": state_input.system}}
+                return {"debug": {"system": system}}
 
             checkpoint_name = output_settings.checkpoint_storage_filename
             checkpoint_path = output_dir / checkpoint_name if checkpoint_name else None
@@ -1177,10 +1226,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                     )
 
             stage_progress = get_stage_progress(
-                stages=self._get_stages(
-                    equil_steps_nvt=equil_steps_nvt,
-                    equil_steps_npt=equil_steps_npt,
-                ),
+                stages=stages,
                 current_step_count=simulation.context.getStepCount(),
             )
 
@@ -1217,12 +1263,13 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                     temperature=thermo_settings.temperature,
                     barostat_frequency=integrator_settings.barostat_frequency,
                     output_settings=output_settings,
-                    output_path=stage_pdbs[progress.stage.name],
+                    output_path=stage_pdbs.get(progress.stage.name),
+                    max_restraint_spring_constant = max_restraint_spring_constant,
                     verbose=verbose,
                 )
 
             state_path = output_dir / "equilibrated_state.xml"
-            # Save state without restrain parameters
+            # Save the State without the restraint parameter for production
             self._save_equilibrated_state(simulation=simulation, state_path=state_path)
 
             minimized_path = (

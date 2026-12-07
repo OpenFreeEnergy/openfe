@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from openff.units import Quantity
+
 
 @dataclass(frozen=True)
 class EquilibrationStage:
@@ -30,16 +32,34 @@ class EquilibrationStage:
     reinitialize_velocities : bool
       Whether to draw new velocities when the stage starts. Velocities are
       never redrawn when resuming part-way through the stage.
+    restraint_spring_constant : openff.units.Quantity | None
+      The spring constant of the positional restraints during the stage, in
+      units compatible with kilojoule/mole/nm**2. ``None`` means the stage
+      is unrestrained.
     """
 
     name: str
     steps: int
     barostat: bool
     reinitialize_velocities: bool
+    restraint_spring_constant: Quantity | None = None
 
     def __post_init__(self):
         if self.steps < 0:
             raise ValueError(f"Stage {self.name!r} has a negative number of steps: {self.steps}")
+        k = self.restraint_spring_constant
+
+        if k is not None:
+            if not isinstance(k, Quantity) or not k.is_compatible_with("kilojoule_per_mole / nanometer ** 2"):
+                errmsg = (
+                    f"Stage {self.name!r} restraint_spring_constant must be a Quantity "
+                    f"compatible with kilojoule/mole/nm**2, got {k}"
+                )
+                raise ValueError(errmsg)
+
+            if k.m < 0:
+                errmsg = f"Stage {self.name!r} restraint_spring_constant cannot be negative {k}"
+                raise ValueError(errmsg)
 
 
 @dataclass(frozen=True)
@@ -99,3 +119,55 @@ def get_stage_progress(
         )
         stage_start += stage.steps
     return progress
+
+def get_max_restraint_spring_constant(
+    stages: list[EquilibrationStage],
+) -> Quantity | None:
+    """
+    Get the largest positional restraint spring constant in a schedule.
+
+    Parameters
+    ----------
+    stages : list[EquilibrationStage]
+      The schedule.
+
+    Returns
+    -------
+    openff.units.Quantity | None
+      The largest spring constant, or ``None`` if no stage is restrained
+      (all spring constants are ``None`` or zero).
+    """
+    spring_constants = [
+        stage.restraint_spring_constant
+        for stage in stages
+        if stage.restraint_spring_constant is not None and stage.restraint_spring_constant.m > 0
+    ]
+    if not spring_constants:
+        return None
+    return max(spring_constants)
+
+
+def get_restraint_lambda(
+    stage: EquilibrationStage,
+    max_spring_constant: Quantity,
+) -> float:
+    """
+    Get the positional restraint scaling for a stage.
+
+    Parameters
+    ----------
+    stage : EquilibrationStage
+      The stage to get the scaling for.
+    max_spring_constant : openff.units.Quantity
+      The spring constant the restraint Force was built with, i.e. the
+      result of :func:`get_max_restraint_spring_constant`.
+
+    Returns
+    -------
+    float
+      ``stage.restraint_spring_constant / max_spring_constant``, or 0 for an
+      unrestrained stage.
+    """
+    if stage.restraint_spring_constant is None:
+        return 0.0
+    return (stage.restraint_spring_constant / max_spring_constant).m_as("dimensionless")

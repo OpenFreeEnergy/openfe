@@ -35,6 +35,7 @@ from openfe.protocols.openmm_utils.charge_generation import (
     HAS_NAGL,
     HAS_OPENEYE,
 )
+from openfe.protocols.openmm_utils.equilibration_stages import EquilibrationStage
 from openfe.tests.conftest import HAS_ESPALOMA
 
 
@@ -683,6 +684,112 @@ def test_unit_tagging(benzene_system, tmp_path):
         repeats.add(ret.outputs["repeat_id"])
     # repeats are random ints, so check we got 3 individual numbers
     assert len(repeats) == 3
+
+
+def test_restrained_equilibration(benzene_vacuum_system, vac_settings, tmp_path, caplog):
+    """
+    A schedule with positional restraints restrains the selected atoms during
+    equilibration, and production runs from the equilibrated State on the
+    unrestrained setup System.
+    """
+    vac_settings.simulation_settings.production_length = 1 * unit.picosecond
+    protocol = PlainMDProtocol(settings=vac_settings)
+    dag = protocol.create(
+        stateA=benzene_vacuum_system,
+        stateB=benzene_vacuum_system,
+        mapping=None,
+    )
+    setup_unit, equil_unit, prod_unit = list(dag.protocol_units)
+    setup_path = tmp_path / "setup"
+    equil_path = tmp_path / "equilibration"
+    prod_path = tmp_path / "production"
+    for path in (setup_path, equil_path, prod_path):
+        path.mkdir()
+
+    setup_results = setup_unit.run(
+        dry=False, verbose=False, scratch_basepath=setup_path, shared_basepath=setup_path
+    )
+    system = serialization.deserialize(setup_results["system"])
+    positions = np.load(setup_results["positions"]) * omm_unit.nanometers
+    topology = openmm.app.PDBFile(str(setup_results["system_pdb"])).getTopology()
+    carbons = [atom.index for atom in topology.atoms() if atom.element.symbol == "C"]
+
+    # restrain the carbons strongly in both stages, at half strength in the second
+    k = 100 * unit.kilocalorie_per_mole / unit.angstrom**2
+    stages = [
+        EquilibrationStage(
+            name="restrained",
+            steps=250,
+            barostat=False,
+            reinitialize_velocities=True,
+            restraint_spring_constant=k,
+        ),
+        EquilibrationStage(
+            name="half restrained",
+            steps=250,
+            barostat=False,
+            reinitialize_velocities=False,
+            restraint_spring_constant=k / 2,
+        ),
+    ]
+
+    caplog.set_level(logging.INFO)
+    with (
+        mock.patch.object(
+            PlainMDEquilibrationUnit, "_get_stages", new=staticmethod(lambda **kwargs: stages)
+        ),
+        mock.patch.object(
+            PlainMDEquilibrationUnit,
+            "_get_restrained_atoms",
+            new=lambda self, *, state_input: carbons,
+        ),
+    ):
+        equil_results = equil_unit.run(
+            equilibration_inputs=[
+                EquilibrationInput(
+                    index=0,
+                    state=None,
+                    system=system,
+                    positions=positions,
+                    topology=topology,
+                ),
+            ],
+            equil_steps_nvt=0,
+            equil_steps_npt=0,
+            verbose=True,
+            scratch_basepath=equil_path,
+            shared_basepath=equil_path,
+        )
+    equilibrated = equil_results["equilibrated_states"][0]
+
+    # each stage scales the restraints to its own spring constant
+    messages = [r.message for r in caplog.records]
+    assert f"restrained positional restraints: {k} (lambda=1)" in messages
+    assert f"half restrained positional restraints: {k / 2} (lambda=0.5)" in messages
+
+    # the restrained carbons stay close to their reference positions: the
+    # thermal RMS displacement at 50 kcal/mol/A**2 is about 0.2 A
+    state = openmm.XmlSerializer.deserialize(equilibrated["equilibrated_state"].read_text())
+    final = state.getPositions(asNumpy=True).value_in_unit(omm_unit.angstrom)[carbons]
+    reference = positions.value_in_unit(omm_unit.angstrom)[carbons]
+    rmsd = np.sqrt(((final - reference) ** 2).sum(axis=1).mean())
+    assert rmsd < 0.6
+
+    # the setup System is not modified and production loads the State
+    # into it without the restraint parameter
+    assert not any(f.getName() == "PositionalRestraints" for f in system.getForces())
+    prod_results = prod_unit.run(
+        system=serialization.deserialize(setup_results["system"]),
+        topology=topology,
+        equilibrated_state=equilibrated["equilibrated_state"],
+        equilibration_end_step=equilibrated["equilibration_end_step"],
+        prod_steps=setup_results["prod_steps"],
+        reinitialize_velocities_for_production=False,
+        verbose=False,
+        scratch_basepath=prod_path,
+        shared_basepath=prod_path,
+    )
+    assert prod_results["nc"].exists()
 
 
 def test_gather(solvent_protocol_dag, tmp_path):
