@@ -12,7 +12,6 @@ It also improves usability for ABFE and SepTop protocols, and enables the OpenEy
 
 **Added:**
 
-
 * The CLI commands ``gather-abfe`` and ``gather-septop`` now show progress bars for loading results files, to be consistent with ``openfe gather`` behavior (`PR #2360 <https://github.com/OpenFreeEnergy/openfe/pull/2360>`_).
 * (**Experimental Feature**) Additions relating to task-based execution:
   * Added ``openfe.orchestration.get_status_summary_df()`` method to the Python API  (analogous to the CLI command ``openfe status --summary``) which returns a pandas DataFrame of all possible statuses and the number of tasks with each status (`PR #2366 <https://github.com/OpenFreeEnergy/openfe/pull/2366/>`_).
