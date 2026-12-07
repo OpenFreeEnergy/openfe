@@ -1169,8 +1169,8 @@ class TestOFFPartialCharge:
                 "nagl",
                 None,
                 marks=pytest.mark.skipif(
-                    not HAS_NAGL or not HAS_OPENEYE or sys.platform.startswith("darwin"),
-                    reason="needs NAGL and oechem and not on macos",
+                    not HAS_NAGL or not HAS_OPENEYE,
+                    reason="needs NAGL and oechem",
                 ),
             ),
             pytest.param(
