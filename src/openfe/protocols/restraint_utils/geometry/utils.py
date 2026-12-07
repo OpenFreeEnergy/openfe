@@ -143,23 +143,19 @@ def get_residue_heavy_atom_idxs(
     """
     Get idxs of heavy atoms in a set of residues of an OpenMM Topology.
 
-    Unlike :func:`get_heavy_atom_idxs`, which works on a single molecule,
-    the idxs are those of the whole System, e.g. to select the protein and
-    ligand atoms to restrain. Which residues to select is the choice of the
-    Protocol. Hydrogens and particles without an element (e.g. the virtual
-    sites of four-site water models) are never included.
+    Particles without an element (e.g. virtual sites) are excluded.
 
     Parameters
     ----------
     topology : openmm.app.Topology
       The Topology of the System.
     residue_idxs : Iterable[int]
-      The idxs of the residues to select the heavy atoms from.
+      The idxs of the residues to select from.
 
     Returns
     -------
     list[int]
-      A list of heavy atom idxs, in ascending order.
+      A list of heavy atom idxs in the Topology.
     """
     residues = set(residue_idxs)
     idxs = [
