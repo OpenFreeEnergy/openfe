@@ -147,10 +147,10 @@ def _test_worker_sigterm(conn, warehouse_path, taskdb_path):
 
     with mock.patch("openfecli.commands.run_task._build_worker", return_value=mock_worker):
         result = runner.invoke(
-            run_task, ["--waehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
+            run_task, ["--warehouse", str(warehouse_path), "--task-db", str(taskdb_path)]
         )
-        # conn.send((result.exit_code, result.stderr))
-        # conn.close()
+        conn.send((result.exit_code, result.stderr))
+        conn.close()
 
 
 # TODO: add a timeout for this?
