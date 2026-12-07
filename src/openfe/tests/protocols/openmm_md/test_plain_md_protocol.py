@@ -764,8 +764,8 @@ def test_restrained_equilibration(benzene_vacuum_system, vac_settings, tmp_path,
 
     # each stage scales the restraints to its own spring constant
     messages = [r.message for r in caplog.records]
-    assert f"restrained positional restraints: {k} (lambda=1)" in messages
-    assert f"half restrained positional restraints: {k / 2} (lambda=0.5)" in messages
+    assert f"restrained positional restraints: {k} (scale=1)" in messages
+    assert f"half restrained positional restraints: {k / 2} (scale=0.5)" in messages
 
     # the restrained carbons stay close to their reference positions: the
     # thermal RMS displacement at 50 kcal/mol/A**2 is about 0.2 A

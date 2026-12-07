@@ -10,7 +10,7 @@ from openmm import unit as omm_unit
 from openfe.protocols.restraint_utils.openmm.positional_restraints import (
     get_positional_restraint_force,
     get_restrained_system,
-    set_positional_restraint_lambda,
+    set_positional_restraint_scale,
 )
 
 SPRING_CONSTANT = 5 * unit.kilocalorie_per_mole / unit.angstrom**2
@@ -128,8 +128,8 @@ def test_restraint_minimum_image():
     assert get_restraint_energy(context) == pytest.approx(0.0, abs=1e-8)
 
 
-@pytest.mark.parametrize("lambda_value", [0.0, 0.2])
-def test_set_positional_restraint_lambda(lambda_value):
+@pytest.mark.parametrize("scale", [0.0, 0.2])
+def test_set_positional_restraint_scale(scale):
     restrained_system = get_restrained_system(
         system=make_system(1),
         reference_positions=np.zeros((1, 3)) * omm_unit.nanometer,
@@ -138,9 +138,9 @@ def test_set_positional_restraint_lambda(lambda_value):
     )
     context = get_context(restrained_system, np.array([[0.1, 0.0, 0.0]]) * omm_unit.nanometer)
 
-    set_positional_restraint_lambda(context=context, lambda_value=lambda_value)
-    # scales linearly with lambda
-    assert get_restraint_energy(context) == pytest.approx(lambda_value * (K / 2) * 0.1**2)
+    set_positional_restraint_scale(context=context, scale=scale)
+    # scales linearly
+    assert get_restraint_energy(context) == pytest.approx(scale * (K / 2) * 0.1**2)
 
 
 def test_get_restrained_system_copy():
@@ -211,8 +211,8 @@ def test_reference_positions_mismatch():
         )
 
 
-@pytest.mark.parametrize("lambda_value", [-0.1, 1.1])
-def test_invalid_lambda(lambda_value):
+@pytest.mark.parametrize("scale_value", [-0.1, 1.1])
+def test_invalid_scale(scale_value):
     restrained_system = get_restrained_system(
         system=make_system(1),
         reference_positions=np.zeros((1, 3)) * omm_unit.nanometer,
@@ -221,4 +221,4 @@ def test_invalid_lambda(lambda_value):
     )
     context = get_context(restrained_system, np.zeros((1, 3)) * omm_unit.nanometer)
     with pytest.raises(ValueError, match="must be between 0.0 and 1.0"):
-        set_positional_restraint_lambda(context=context, lambda_value=lambda_value)
+        set_positional_restraint_scale(context=context, scale=scale_value)

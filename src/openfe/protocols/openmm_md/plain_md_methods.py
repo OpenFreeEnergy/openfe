@@ -65,7 +65,7 @@ from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
     StageProgress,
     get_max_restraint_spring_constant,
-    get_restraint_lambda,
+    get_positional_restraint_scale,
     get_stage_progress,
 )
 from openfe.protocols.openmm_utils.offmolecule_utils import (
@@ -81,7 +81,7 @@ from openfe.protocols.openmm_utils.omm_settings import (
 )
 from openfe.protocols.restraint_utils.openmm.positional_restraints import (
     get_restrained_system,
-    set_positional_restraint_lambda,
+    set_positional_restraint_scale,
 )
 from openfe.utils import log_system_probe, without_oechem_backend
 
@@ -508,12 +508,12 @@ class PlainMDUnitMixin:
             logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
 
         if max_restraint_spring_constant is not None:
-            restraint_lambda = get_restraint_lambda(stage=stage, max_spring_constant=max_restraint_spring_constant)
-            set_positional_restraint_lambda(context=simulation.context, lambda_value=restraint_lambda)
+            restraint_scale = get_positional_restraint_scale(stage=stage, max_spring_constant=max_restraint_spring_constant)
+            set_positional_restraint_scale(context=simulation.context, scale=restraint_scale)
             if verbose:
                 logger.info(
                     f"{stage.name} positional restraints: "
-                    f"{stage.restraint_spring_constant} (lambda={restraint_lambda:g})"
+                    f"{stage.restraint_spring_constant} (scale={restraint_scale:g})"
                 )
 
         PlainMDUnitMixin._run_dynamics(

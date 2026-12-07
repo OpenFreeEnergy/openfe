@@ -147,7 +147,7 @@ def get_max_restraint_spring_constant(
     return max(spring_constants)
 
 
-def get_restraint_lambda(
+def get_positional_restraint_scale(
     stage: EquilibrationStage,
     max_spring_constant: Quantity,
 ) -> float:

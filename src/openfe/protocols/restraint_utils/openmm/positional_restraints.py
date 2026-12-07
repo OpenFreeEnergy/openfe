@@ -38,7 +38,7 @@ def get_positional_restraint_force(
     restrained_atoms: list[int],
     spring_constant: Quantity,
     periodic: bool,
-    controlling_parameter_name: str = "lambda_positional_restraints",
+    controlling_parameter_name: str = "positional_restraint_scale",
 ) -> openmm.CustomExternalForce:
     """
     Get a CustomExternalForce that applies harmonic positional restraints.
@@ -58,8 +58,7 @@ def get_positional_restraint_force(
       distance is used.
     controlling_parameter_name : str
       The name of the global parameter that scales the restraints.
-      Defaults to ``lambda_positional_restraints``, so that it does not
-      clash with the ``lambda_restraints`` of other restraints.
+      Defaults to ``positional_restraint_scale``.
 
     Returns
     -------
@@ -112,7 +111,7 @@ def get_restrained_system(
     reference_positions: omm_unit.Quantity,
     restrained_atoms: list[int],
     spring_constant: Quantity,
-    controlling_parameter_name: str = "lambda_positional_restraints",
+    controlling_parameter_name: str = "positional_restraint_scale",
 ) -> openmm.System:
     """
     Get a copy of a System with harmonic positional restraints added in
@@ -165,10 +164,10 @@ def get_restrained_system(
     return restrained_system
 
 
-def set_positional_restraint_lambda(
+def set_positional_restraint_scale(
     context: openmm.Context,
-    lambda_value: float,
-    controlling_parameter_name: str = "lambda_positional_restraints",
+    scale: float,
+    controlling_parameter_name: str = "positional_restraint_scale",
 ) -> None:
     """
     Scale the positional restraints of a Context.
@@ -178,7 +177,7 @@ def set_positional_restraint_lambda(
     context : openmm.Context
       A Context created from a System returned by
       :func:`get_restrained_system`.
-    lambda_value : float
+    scale : float
       The scaling of the spring constant, between 0 (restraints off) and
       1 (full spring constant).
     controlling_parameter_name : str
@@ -187,10 +186,10 @@ def set_positional_restraint_lambda(
     Raises
     ------
     ValueError
-      If ``lambda_value`` is not between 0 and 1, or the Context has no
+      If ``scale`` is not between 0 and 1, or the Context has no
       parameter named ``controlling_parameter_name``.
     """
-    if not (0.0 <= lambda_value <= 1.0):
-        errmsg = f"{controlling_parameter_name} must be between 0.0 and 1.0 and got {lambda_value}"
+    if not (0.0 <= scale <= 1.0):
+        errmsg = f"{controlling_parameter_name} must be between 0.0 and 1.0 and got {scale}"
         raise ValueError(errmsg)
-    context.setParameter(controlling_parameter_name, lambda_value)
+    context.setParameter(controlling_parameter_name, scale)

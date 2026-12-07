@@ -6,7 +6,7 @@ from openff.units import unit
 from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
     get_max_restraint_spring_constant,
-    get_restraint_lambda,
+    get_positional_restraint_scale,
     get_stage_progress,
 )
 
@@ -107,9 +107,9 @@ def test_get_max_restraint_spring_constant(spring_constants, expected):
         pytest.param(500 * unit.kilocalorie_per_mole / unit.nanometer**2, 1.0, id="units"),
     ],
 )
-def test_get_restraint_lambda(spring_constant, expected):
-    restraint_lambda = get_restraint_lambda(
+def test_get_positional_restraint_scale(spring_constant, expected):
+    restraint_scale = get_positional_restraint_scale(
         stage=_restrained_stage("NPT", spring_constant),
         max_spring_constant=5 * KCAL_A2,
     )
-    assert restraint_lambda == pytest.approx(expected)
+    assert restraint_scale == pytest.approx(expected)

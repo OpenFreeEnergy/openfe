@@ -86,7 +86,7 @@ def get_positional_restraint_energy_function(
     Parameters
     ----------
     control_parameter : str
-      A string for the lambda scaling control parameter
+      A string for the scaling control parameter
     periodic : bool
       Whether to use the minimum image distance. This must only be
       ``True`` for periodic Systems; a Force using ``periodicdistance``
