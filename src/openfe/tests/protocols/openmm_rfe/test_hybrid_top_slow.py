@@ -10,7 +10,7 @@ from openff.units import unit as offunit
 
 import openfe
 from openfe.protocols import openmm_rfe
-from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL, HAS_OPENEYE
+from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL
 
 
 @pytest.mark.slow
@@ -124,10 +124,6 @@ def test_openmm_run_engine(
 @pytest.mark.integration  # takes ~7 minutes to run
 @pytest.mark.flaky(reruns=3)
 @pytest.mark.skipif(not HAS_NAGL, reason="need NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE and HAS_NAGL,
-    reason="NAGL/openeye incompatibility. See https://github.com/openforcefield/openff-nagl/issues/177",
-)
 def test_run_eg5_sim(eg5_protein, eg5_ligands, eg5_cofactor, tmp_path):
     # this runs a very short eg5 complex leg
     # different to previous test:
