@@ -1084,9 +1084,7 @@ class TestOFFPartialCharge:
         # but the charges should have
         assert not np.allclose(charges, lig.partial_charges)
 
-    @pytest.mark.skipif(
-        not HAS_NAGL, reason="NAGL is not available"
-    )
+    @pytest.mark.skipif(not HAS_NAGL, reason="NAGL is not available")
     def test_latest_production_nagl(self, uncharged_mol):
         """We expect to find a NAGL model and be able to generate partial charges with it."""
         charge_generation.assign_offmol_partial_charges(
@@ -1099,9 +1097,7 @@ class TestOFFPartialCharge:
         )
         assert uncharged_mol.partial_charges.units == "elementary_charge"
 
-    @pytest.mark.skipif(
-        not HAS_NAGL, reason="NAGL is not available"
-    )
+    @pytest.mark.skipif(not HAS_NAGL, reason="NAGL is not available")
     def test_no_production_nagl(self, uncharged_mol):
         """Cleanly handle the case where a NAGL model isn't found."""
         with mock.patch(
