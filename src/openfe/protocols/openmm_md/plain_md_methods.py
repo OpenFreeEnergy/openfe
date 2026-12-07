@@ -1320,8 +1320,8 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 "equilibrated_state": state_path,
                 "equilibration_end_step": simulation.context.getStepCount(),
                 "reinitialize_velocities_for_production": (
-+                    self._reinitialize_velocities_for_production(stages)
-+                ),
+                    self._reinitialize_velocities_for_production(stages)
+                ),
                 "minimized_pdb": (
                     minimized_path
                     if minimized_path is not None and minimized_path.is_file()
