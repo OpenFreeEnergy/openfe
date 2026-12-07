@@ -488,17 +488,12 @@ class PlainMDUnitMixin:
         barostat_frequency: Quantity,
         output_settings: MDOutputSettings,
         output_path: pathlib.Path | None,
-        max_restraint_spring_constant: Quantity | None,
         verbose: bool,
     ) -> None:
         """Run the remaining steps of one equilibration stage.
 
         Velocities are drawn only if the stage asks for it and starts in this
         run; resuming part-way through a stage keeps the checkpoint velocities.
-
-        If the System has positional restraints (``max_restraint_spring_constant``
-        is not None), they are scaled to the stage's spring constant before
-        the stage runs, including when resuming part-way through it.
         """
         stage = progress.stage
         if progress.steps_remaining == 0:
@@ -506,15 +501,6 @@ class PlainMDUnitMixin:
 
         if verbose:
             logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
-
-        if max_restraint_spring_constant is not None:
-            restraint_scale = get_positional_restraint_scale(stage=stage, max_spring_constant=max_restraint_spring_constant)
-            set_positional_restraint_scale(context=simulation.context, scale=restraint_scale)
-            if verbose:
-                logger.info(
-                    f"{stage.name} positional restraints: "
-                    f"{stage.restraint_spring_constant} (scale={restraint_scale:g})"
-                )
 
         PlainMDUnitMixin._run_dynamics(
             simulation=simulation,
@@ -1082,6 +1068,25 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
 
         raise NotImplementedError("PlainMDEquilibrationUnit does not select atoms to restrain yet")
 
+    @staticmethod
+    def _get_minimization_restraint_spring_constant() -> Quantity | None:
+        """The positional restraint spring constant during minimization.
+
+        ``None`` means minimization is unrestrained, as in PlainMD's schedule.
+        """
+        return None
+
+    @staticmethod
+    def _reinitialize_velocities_for_production(stages: list[EquilibrationStage]) -> bool:
+        """Whether production should draw new velocities.
+
+        Production (NPT) keeps the velocities of a final NPT stage, and draws
+        new ones otherwise: as in the original PlainMD implementation, where
+        production drew new velocities if NPT equilibration was skipped.
+        """
+        stages_run = [stage for stage in stages if stage.steps > 0]
+        return not (stages_run and stages_run[-1].barostat)
+
     def _execute(
         self,
         ctx: gufe.Context,
@@ -1165,11 +1170,12 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         them, as NVT and NPT do in the original PlainMD implementation.
         The production unit manages its own checkpoint separately.
 
-        If any stage has positional restraints, they are added to a copy of
-        the System, tied to the input positions, and minimization uses the
-        largest spring constant in the schedule. The equilibrated State is
-        saved without the restraint parameter, so production loads it into
-        the unrestrained System.
+        If minimization or any stage has positional restraints, they are added
+        to a copy of the System, tied to the input positions, with the largest
+        spring constant used. Minimization and each stage then scale them to
+        their own spring constant. The equilibrated State is saved without the
+        restraint parameter, so production loads it into the unrestrained
+        System.
         """
         if state_kwargs:
             raise TypeError(f"Unexpected equilibration arguments: {', '.join(state_kwargs)}")
@@ -1185,8 +1191,11 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         integrator_settings = protocol_settings.integrator_settings
 
         stages = self._get_stages( equil_steps_nvt = equil_steps_nvt, equil_steps_npt = equil_steps_npt)
+        minimization_spring_constant = self._get_minimization_restraint_spring_constant()
         max_restraint_spring_constant = get_max_restraint_spring_constant(
-            stages)
+            stages=stages,
+            minimization_spring_constant=minimization_spring_constant,
+        )
         system = state_input.system
         if max_restraint_spring_constant is not None:
             system = get_restrained_system(
@@ -1215,6 +1224,21 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 simulation.loadState(str(checkpoint_path))
             else:
                 simulation.context.setPositions(state_input.positions)
+                if max_restraint_spring_constant is not None:
+                    minimization_scale = get_positional_restraint_scale(
+                        spring_constant=minimization_spring_constant,
+                        max_spring_constant=max_restraint_spring_constant,
+                    )
+                    set_positional_restraint_scale(
+                        context=simulation.context,
+                        scale=minimization_scale,
+                    )
+
+                    if verbose:
+                        logger.info(
+                            f"Minimization positional restraints: "
+                            f"{minimization_spring_constant} (scale={minimization_scale:g})"
+                        )
                 if verbose:
                     logger.info("Minimizing systems")
                 simulation.minimizeEnergy(maxIterations=sim_settings.minimization_steps)
@@ -1257,6 +1281,22 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             stage_pdbs = {"NVT": nvt_path, "NPT": npt_path}
 
             for progress in stage_progress:
+                if progress.steps_remaining == 0:
+                    continue
+                if max_restraint_spring_constant is not None:
+                    restraint_scale = get_positional_restraint_scale(
+                        spring_constant=progress.stage.restraint_spring_constant,
+                        max_spring_constant=max_restraint_spring_constant,
+                    )
+                    set_positional_restraint_scale(
+                        context=simulation.context,
+                        scale=restraint_scale,
+                    )
+                    if verbose:
+                        logger.info(
+                            f"{progress.stage.name} positional restraints: "
+                            f"{progress.stage.restraint_spring_constant} (scale={restraint_scale:g})"
+                        )
                 self._run_stage(
                     simulation=simulation,
                     progress=progress,
@@ -1264,7 +1304,6 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                     barostat_frequency=integrator_settings.barostat_frequency,
                     output_settings=output_settings,
                     output_path=stage_pdbs.get(progress.stage.name),
-                    max_restraint_spring_constant = max_restraint_spring_constant,
                     verbose=verbose,
                 )
 
@@ -1280,7 +1319,9 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             return {
                 "equilibrated_state": state_path,
                 "equilibration_end_step": simulation.context.getStepCount(),
-                "reinitialize_velocities_for_production": equil_steps_npt == 0,
+                "reinitialize_velocities_for_production": (
++                    self._reinitialize_velocities_for_production(stages)
++                ),
                 "minimized_pdb": (
                     minimized_path
                     if minimized_path is not None and minimized_path.is_file()

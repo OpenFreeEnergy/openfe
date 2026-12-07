@@ -2,6 +2,7 @@
 # For details, see https://github.com/OpenFreeEnergy/openfe
 
 import copy
+import numpy as np
 
 import openmm
 from openff.units import Quantity
@@ -20,17 +21,19 @@ def _verify_spring_constant(spring_constant: Quantity) -> None:
     compatible with kilojoule/mole/nm**2.
     """
     if not isinstance(spring_constant, Quantity):
-        errmsg = f"spring_constant must be an openff.units.Quantity, got {spring_constant}"
+        errmsg = f"spring_constant must be an openff.units.Quantity"
         raise ValueError(errmsg)
-    if not spring_constant.is_compatible_with("kilojoule_per_mole / nanometer ** 2"):
-        errmsg = (
-            "spring_constant must have units compatible with kilojoule/mole/nm**2, "
-            f"got {spring_constant.units}"
+
+    expected_units = "kilojoule_per_mole / nanometer ** 2"
+    if not spring_constant.is_compatible_with(expected_units):
+        raise ValueError(
+            f"spring_constant must have units compatible with "
+            f"{expected_units}, got {spring_constant.units}"
         )
-        raise ValueError(errmsg)
-    if spring_constant.m < 0:
-        errmsg = f"spring_constant cannot be negative {spring_constant}"
-        raise ValueError(errmsg)
+    k = spring_constant.m_as(expected_units)
+
+    if np.ndim(k) != 0 or not np.isfinite(k) or k < 0:
+        raise ValueError("spring_constant must be a finite, non-negative scalar")
 
 
 def get_positional_restraint_force(

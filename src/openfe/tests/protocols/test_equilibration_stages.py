@@ -1,6 +1,7 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
 import pytest
+import numpy as np
 from openff.units import unit
 
 from openfe.protocols.openmm_utils.equilibration_stages import (
@@ -78,11 +79,18 @@ def _restrained_stage(name, spring_constant):
     [
         pytest.param(-1 * KCAL_A2, "cannot be negative", id="negative"),
         pytest.param(5.0, "compatible with", id="no units"),
+        pytest.param(1 * unit.kilocalorie_per_mole, "compatible with", id="wrong units"),
+        pytest.param(np.nan * KCAL_A2, "must be finite", id="nan"),
+        pytest.param(np.inf * KCAL_A2, "must be finite", id="positive infinity"),
+        pytest.param(-np.inf * KCAL_A2, "must be finite", id="negative infinity"),
+        pytest.param(np.array([1.0, 2.0]) * KCAL_A2, "must be a scalar", id="array"),
+        pytest.param(np.array([1.0]) * KCAL_A2, "must be a scalar", id="single-element array"),
     ],
 )
 def test_invalid_restraint_spring_constant(spring_constant, errmsg):
     with pytest.raises(ValueError, match=errmsg):
         _restrained_stage("NVT", spring_constant)
+
 
 
 @pytest.mark.parametrize(

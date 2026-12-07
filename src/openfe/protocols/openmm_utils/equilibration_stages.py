@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from openff.units import Quantity
 
 
@@ -48,18 +50,31 @@ class EquilibrationStage:
         if self.steps < 0:
             raise ValueError(f"Stage {self.name!r} has a negative number of steps: {self.steps}")
         k = self.restraint_spring_constant
+        if k is None:
+            return
+        expected_units = "kilojoule_per_mole / nanometer ** 2"
+        if not isinstance(k, Quantity) or not k.is_compatible_with(expected_units):
+            raise ValueError(
+                f"Stage {self.name!r} restraint_spring_constant must be a Quantity "
+                f"compatible with kilojoule/mole/nm**2, got {k}"
+            )
 
-        if k is not None:
-            if not isinstance(k, Quantity) or not k.is_compatible_with("kilojoule_per_mole / nanometer ** 2"):
-                errmsg = (
-                    f"Stage {self.name!r} restraint_spring_constant must be a Quantity "
-                    f"compatible with kilojoule/mole/nm**2, got {k}"
-                )
-                raise ValueError(errmsg)
+        value = k.m_as(expected_units)
 
-            if k.m < 0:
-                errmsg = f"Stage {self.name!r} restraint_spring_constant cannot be negative {k}"
-                raise ValueError(errmsg)
+        if np.ndim(value) != 0:
+            raise ValueError(
+                f"Stage {self.name!r} restraint_spring_constant must be a scalar, got {k}"
+            )
+
+        if not np.isfinite(value):
+            raise ValueError(
+                f"Stage {self.name!r} restraint_spring_constant must be finite, got {k}"
+            )
+
+        if value < 0:
+            raise ValueError(
+                f"Stage {self.name!r} restraint_spring_constant cannot be negative {k}"
+            )
 
 
 @dataclass(frozen=True)
@@ -122,9 +137,10 @@ def get_stage_progress(
 
 def get_max_restraint_spring_constant(
     stages: list[EquilibrationStage],
+    minimization_spring_constant: Quantity | None = None,
 ) -> Quantity | None:
     """
-    Get the largest positional restraint spring constant in a schedule.
+    Get the largest positional restraint spring constant used in equilibration.
 
     Parameters
     ----------
@@ -138,26 +154,25 @@ def get_max_restraint_spring_constant(
       (all spring constants are ``None`` or zero).
     """
     spring_constants = [
-        stage.restraint_spring_constant
-        for stage in stages
-        if stage.restraint_spring_constant is not None and stage.restraint_spring_constant.m > 0
-    ]
+        stage.restraint_spring_constant for stage in stages if stage.steps > 0
+        ] + [minimization_spring_constant]
+    spring_constants = [k for k in spring_constants if k is not None and k.m > 0]
     if not spring_constants:
         return None
     return max(spring_constants)
 
 
 def get_positional_restraint_scale(
-    stage: EquilibrationStage,
-    max_spring_constant: Quantity,
+    spring_constant: Quantity | None, max_spring_constant: Quantity
 ) -> float:
     """
     Get the positional restraint scaling for a stage.
 
     Parameters
     ----------
-    stage : EquilibrationStage
-      The stage to get the scaling for.
+   spring_constant : openff.units.Quantity | None
+      he spring constant to apply, e.g. a stage's
+      ``restraint_spring_constant``. ``None`` means unrestrained.
     max_spring_constant : openff.units.Quantity
       The spring constant the restraint Force was built with, i.e. the
       result of :func:`get_max_restraint_spring_constant`.
@@ -165,9 +180,9 @@ def get_positional_restraint_scale(
     Returns
     -------
     float
-      ``stage.restraint_spring_constant / max_spring_constant``, or 0 for an
-      unrestrained stage.
+      ``spring_constant / max_spring_constant``, or 0 if ``spring_constant``
+      is ``None``.
     """
-    if stage.restraint_spring_constant is None:
+    if spring_constant is None:
         return 0.0
-    return (stage.restraint_spring_constant / max_spring_constant).m_as("dimensionless")
+    return (spring_constant / max_spring_constant).m_as("dimensionless")
