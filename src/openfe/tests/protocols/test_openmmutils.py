@@ -1113,8 +1113,6 @@ class TestOFFPartialCharge:
                     nagl_model=None,
                 )
 
-    # Note: skipping nagl tests on macos/darwin due to known issues
-    # see: https://github.com/openforcefield/openff-nagl/issues/78
     @pytest.mark.parametrize(
         "method, backend, ref_key, confs",
         [
@@ -1145,8 +1143,8 @@ class TestOFFPartialCharge:
                 "nagl",
                 None,
                 marks=pytest.mark.skipif(
-                    not HAS_NAGL or sys.platform.startswith("darwin"),
-                    reason="needs NAGL and not on macos",
+                    not HAS_NAGL,
+                    reason="needs NAGL",
                 ),
             ),
             pytest.param(
@@ -1155,8 +1153,8 @@ class TestOFFPartialCharge:
                 "nagl",
                 None,
                 marks=pytest.mark.skipif(
-                    not HAS_NAGL or sys.platform.startswith("darwin"),
-                    reason="needs NAGL and not on macos",
+                    not HAS_NAGL,
+                    reason="needs NAGL",
                 ),
             ),
             pytest.param(
