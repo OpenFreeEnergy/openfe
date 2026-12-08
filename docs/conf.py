@@ -195,7 +195,7 @@ try:
     else:
         repo = git.Repo.clone_from(
             "https://github.com/OpenFreeEnergy/ExampleNotebooks.git",
-            branch="main",
+            branch="2026.12.07",
             to_path=example_notebooks_path,
         )
 except Exception as e:
@@ -213,7 +213,7 @@ except Exception as e:
 # Finally, add sphinx reference anchor in prolog so that we can make refs
 nbsphinx_prolog = cleandoc(r"""
     {%- set gh_repo = "OpenFreeEnergy/ExampleNotebooks" -%}
-    {%- set gh_branch = "main" -%}
+    {%- set gh_branch = "2026.12.07" -%}
     {%- set path = env.doc2path(env.docname, base=None) -%}
     {%- if path.endswith(".nblink") -%}
         {%- set path = env.metadata[env.docname]["nbsphinx-link-target"] -%}
