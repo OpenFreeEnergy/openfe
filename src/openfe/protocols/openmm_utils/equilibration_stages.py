@@ -156,10 +156,11 @@ def get_max_restraint_spring_constant(
     spring_constants = [stage.restraint_spring_constant for stage in stages if stage.steps > 0] + [
         minimization_spring_constant
     ]
-    spring_constants = [k for k in spring_constants if k is not None and k.m > 0]
-    if not spring_constants:
+    restrained: list[Quantity] = [k for k in spring_constants if k is not None and k.m > 0]
+    if not restrained:
         return None
-    return max(spring_constants)
+
+    return max(restrained, key=lambda k: k.m_as("kilojoule_per_mole / nanometer ** 2"))
 
 
 def get_positional_restraint_scale(
@@ -185,4 +186,4 @@ def get_positional_restraint_scale(
     """
     if spring_constant is None:
         return 0.0
-    return (spring_constant / max_spring_constant).m_as("dimensionless")
+    return float(spring_constant.m_as(max_spring_constant.units) / max_spring_constant.m)

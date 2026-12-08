@@ -116,7 +116,7 @@ def test_get_max_restraint_spring_constant(spring_constants, expected):
 )
 def test_get_positional_restraint_scale(spring_constant, expected):
     restraint_scale = get_positional_restraint_scale(
-        stage=_restrained_stage("NPT", spring_constant),
+        spring_constant=spring_constant,
         max_spring_constant=5 * KCAL_A2,
     )
     assert restraint_scale == pytest.approx(expected)
