@@ -129,7 +129,7 @@ jobs:
             echo "Expected exactly one wheel, found ${#wheels[@]}"
             exit 1
           fi
-          python -m pip install "${wheels[0]}[viz]"
+          python -m pip install "${wheels[0]}[viz]" --extra-index-url https://pypi.omsf.io/simple/
 
       - name: Verify installed wheel version
         env:
