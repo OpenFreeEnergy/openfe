@@ -577,8 +577,8 @@ class PlainMDUnitMixin:
 
         Unlike ``Simulation.saveState()``, this omits Context and integrator
         parameters, so the State loads into a System that lacks the forces
-        used only during equilibration (e.g. restraints with a global
-        ``k_restraint`` parameter).
+        used only during equilibration (e.g. restraints controlled by a
+        global parameter).
         """
         state = simulation.context.getState(getPositions=True, getVelocities=True)
         with open(state_path, "w") as f:
@@ -1248,13 +1248,16 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                         output_settings,
                         output_dir / output_settings.minimized_structure,
                     )
-
+            stages = self._get_stages(
+                equil_steps_nvt=equil_steps_nvt,
+                equil_steps_npt=equil_steps_npt,
+            )
             stage_progress = get_stage_progress(
                 stages=stages,
                 current_step_count=simulation.context.getStepCount(),
             )
 
-            # Checkpointing starts after minimization and covers NVT/NPT.
+            # Checkpointing starts after minimization and covers all stages.
             if checkpoint_path is not None:
                 checkpoint_interval = settings_validation.get_simsteps(
                     sim_length=output_settings.checkpoint_interval,

@@ -22,7 +22,10 @@ from openfe.protocols.openmm_md.plain_md_methods import (
 )
 from openfe.protocols.openmm_utils import serialization
 from openfe.protocols.openmm_utils.base_equilibration import EquilibrationInput
-from openfe.protocols.openmm_utils.equilibration_stages import get_stage_progress
+from openfe.protocols.openmm_utils.equilibration_stages import (
+    EquilibrationStage,
+    get_stage_progress,
+)
 
 from ...conftest import HAS_INTERNET
 
@@ -327,3 +330,23 @@ def test_resume_equilibration_from_npt_checkpoint(
     assert final.context.getStepCount() == 500
     assert final.context.getTime().value_in_unit(openmm_unit.picoseconds) == pytest.approx(2)
     del final
+
+
+@pytest.mark.parametrize(
+    "barostats, steps, expected",
+    [
+        pytest.param([False, True], [250, 250], False, id="NVT then NPT: keep"),
+        pytest.param([False, True], [250, 0], True, id="NPT skipped: redraw"),
+        pytest.param([False, True], [0, 0], True, id="no equilibration: redraw"),
+        pytest.param([True, False], [250, 250], True, id="last stage NVT: redraw"),
+        pytest.param([True, False], [250, 0], False, id="empty last stage ignored: keep"),
+    ],
+)
+def test_reinitialize_velocities_for_production(barostats, steps, expected):
+    stages = [
+        EquilibrationStage(
+            name=f"stage {i}", steps=n, barostat=barostat, reinitialize_velocities=True
+        )
+        for i, (barostat, n) in enumerate(zip(barostats, steps))
+    ]
+    assert PlainMDEquilibrationUnit._reinitialize_velocities_for_production(stages) is expected
