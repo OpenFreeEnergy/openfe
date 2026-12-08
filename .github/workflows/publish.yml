@@ -129,7 +129,8 @@ jobs:
             echo "Expected exactly one wheel, found ${#wheels[@]}"
             exit 1
           fi
-          python -m pip install "${wheels[0]}[viz]" --extra-index-url https://pypi.omsf.io/simple/
+          #  Install openmmforcefields from our omsf package index, and install the CPU version of pytorch (saves us from downloading GPU torch/cuda stuff)
+          python -m pip install "${wheels[0]}[viz]" --extra-index-url https://pypi.omsf.io/simple/ --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: Verify installed wheel version
         env:
