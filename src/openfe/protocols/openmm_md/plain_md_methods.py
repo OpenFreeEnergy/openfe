@@ -1053,8 +1053,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     """
 
     @staticmethod
-    def _reinitialize_velocities_for_production(
-        stages: list[EquilibrationStage]) -> bool:
+    def _reinitialize_velocities_for_production(stages: list[EquilibrationStage]) -> bool:
         """Whether production should draw new velocities.
 
         Production (NPT) keeps the velocities of a final NPT stage, and draws
