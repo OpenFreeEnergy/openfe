@@ -33,7 +33,8 @@ def _verify_spring_constant(spring_constant: Quantity) -> None:
     k = spring_constant.m_as(expected_units)
 
     if np.ndim(k) != 0 or not np.isfinite(k) or k < 0:
-        raise ValueError("spring_constant must be a finite, non-negative scalar")
+        errmsg = f"spring_constant must be a finite, non-negative scalar, got {spring_constant}"
+        raise ValueError(errmsg)
 
 
 def get_positional_restraint_force(

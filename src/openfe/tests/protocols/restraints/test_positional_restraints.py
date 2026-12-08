@@ -184,11 +184,13 @@ def test_invalid_restrained_atoms(restrained_atoms, errmsg):
     [
         pytest.param(
             -1 * unit.kilocalorie_per_mole / unit.angstrom**2,
-            "cannot be negative",
+            "non-negative",
             id="negative",
         ),
         pytest.param(1 * unit.kilocalorie_per_mole, "units compatible with", id="wrong units"),
         pytest.param(5.0, "must be an openff.units.Quantity", id="no units"),
+        pytest.param(np.nan * unit.kilocalorie_per_mole / unit.angstrom ** 2, "finite", id="nan"),
+        pytest.param(np.inf * unit.kilocalorie_per_mole / unit.angstrom ** 2, "finite", id="inf"),
     ],
 )
 def test_invalid_spring_constant(spring_constant, errmsg):
