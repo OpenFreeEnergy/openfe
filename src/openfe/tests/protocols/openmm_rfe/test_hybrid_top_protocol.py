@@ -2065,11 +2065,8 @@ def test_get_alchemical_waters_periodic_distance():
     xyz = np.array(
         [
             [0.05, 0.00, 0.0],  # ligand
-            [
-                1.95,
-                0.00,
-                0.0,
-            ],  # water oxygen, far away in absolute space, but close in periodic space
+            # water oxygen, far away in absolute space, but close in periodic space
+            [1.95, 0.00, 0.0],
             [1.96, 0.09, 0.0],
             [1.96, -0.09, 0.0],
         ]
