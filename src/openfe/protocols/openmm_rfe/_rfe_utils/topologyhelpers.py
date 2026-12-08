@@ -311,7 +311,7 @@ def get_alchemical_waters(
         mdt.Topology.from_openmm(topology)
     )
     # make it periodic so that we can use the periodic distance calculations
-    traj.unitcell_vectors = np.asarray(
+    traj.unitcell_vectors = np.array(
         [t.value_in_unit(omm_unit.nanometer) for t in topology.getPeriodicBoxVectors()]
     )[None, :, :]
 
