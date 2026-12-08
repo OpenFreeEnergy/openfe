@@ -7,13 +7,14 @@ Changelog
 v1.13.1
 ====================
 
-This release includes several improvements and bugfixes for the experimental feature `task-based execution <https://docs.openfe.org/en/v1.13.0/guide/execution/task_based_execution.html>_`, which was introduced in v1.13.0.
+This release includes several improvements and bugfixes for the experimental feature `task-based execution <https://docs.openfe.org/en/v1.13.0/guide/execution/task_based_execution.html>`_, which was introduced in v1.13.0.
 It also improves usability for ABFE and SepTop protocols, and enables the OpenEye backend to be used with the NAGL partial charge backend.
 
 **Added:**
 
 * The CLI commands ``gather-abfe`` and ``gather-septop`` now show progress bars for loading results files, to be consistent with ``openfe gather`` behavior (`PR #2360 <https://github.com/OpenFreeEnergy/openfe/pull/2360>`_).
 * (**Experimental Feature**) Additions relating to task-based execution:
+
   * Added ``openfe.orchestration.get_status_summary_df()`` method to the Python API  (analogous to the CLI command ``openfe status --summary``) which returns a pandas DataFrame of all possible statuses and the number of tasks with each status (`PR #2366 <https://github.com/OpenFreeEnergy/openfe/pull/2366/>`_).
   * Added progress bars and up-front input validation to ``openfe to-legacy-json`` (`PR #2374 <https://github.com/OpenFreeEnergy/openfe/pull/2374/>`_).
   * Added a progress bar to ``openfe setup-task-campaign``, as well as an option to show a progress bar in the corresponding Python API ``openfe.setup_task_campaign`` (`PR #2362 <https://github.com/OpenFreeEnergy/openfe/pull/2362>`_).
@@ -24,7 +25,8 @@ It also improves usability for ABFE and SepTop protocols, and enables the OpenEy
 
 * The OpenEye backend can now be used with the NAGL partial charge backend (`PR #2393 <https://github.com/OpenFreeEnergy/openfe/pull/2393>`_).
 * ``RelativeHybridTopologyProtocol`` will now raise a ``ProtocolValidationError`` during validation if the atom mapping maps a single to triple bond, which leads to unstable simulations, preventing execution of the simulation (`PR #2270 <https://github.com/OpenFreeEnergy/openfe/pull/2270>`_).
-* (**Experimental Feature**) Changes relating to task-based exeuction:
+* (**Experimental Feature**) Changes relating to task-based execution:
+
   * ``openfe.Worker`` now validates the input warehouse upon initialization (`PR #2355 <https://github.com/OpenFreeEnergy/openfe/pull/2355>`_).
 
 **Fixed:**
@@ -35,6 +37,7 @@ It also improves usability for ABFE and SepTop protocols, and enables the OpenEy
 * The output column name for the CLI command ``gather-septop`` has been renamed from ``DG (kcal/mol)`` to ``DG(MLE) (kcal/mol)`` to be consistent with the standard ``gather`` command (`PR #2364 <https://github.com/OpenFreeEnergy/openfe/pull/2364>`_).
 * Addressed `pandas deprecation warnings <https://pandas.pydata.org/docs/dev/whatsnew/v3.1.0.html#deprecation-inplace>`_ related to ``inplace`` operations that had been showing in openfe CLI calls (`PR #2360 <https://github.com/OpenFreeEnergy/openfe/pull/2360>`_).
 * (**Experimental Feature**) Fixes relating to task-based execution:
+
   * Sped up ``openfe to-legacy-json`` and ``openfe.Warehouse.gather_all_results()`` from taking on the order of minutes down to on the order of seconds (`PR #2382 <https://github.com/OpenFreeEnergy/openfe/pull/2382/>`_).
   * Improved ``openfe.Worker.execute_unit()`` and ``openfe run-task`` behavior to handle more error and exception types (`PR #2303 <https://github.com/OpenFreeEnergy/openfe/pull/2303>`_).
   * More failure modes (such as errors while loading protocol units) will occur before a task is marked as ``IN_PROGRESS`` (`PR #2303 <https://github.com/OpenFreeEnergy/openfe/pull/2303>`_).
