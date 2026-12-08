@@ -1172,7 +1172,9 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
             }
 
         if sampler_method == "repex":
-            sampler_kwargs |= {"replica_mixing_scheme": "swap-all"}
+            # cuPO uses neighbor-only swaps; the default is swap-all
+            mixing_scheme = "swap-neighbors" if is_cupo_system(system) else "swap-all"
+            sampler_kwargs |= {"replica_mixing_scheme": mixing_scheme}
 
         # Restarting doesn't need any setup, we just rebuild from storage.
         if restart:

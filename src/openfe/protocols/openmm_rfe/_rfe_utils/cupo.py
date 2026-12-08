@@ -8,9 +8,11 @@
 """Serializable RBFE adapters for the optional cuPO plugin."""
 
 import copy
+import logging
 from typing import TYPE_CHECKING
 
 import mpiplus
+import numpy as np
 from openmm import LocalEnergyMinimizer, unit
 from openmmtools.integrators import FIREMinimizationIntegrator
 from openmmtools.mcmc import LangevinDynamicsMove
@@ -30,7 +32,14 @@ if TYPE_CHECKING:
 
     from .lambdaprotocol import LambdaProtocol
 
+logger = logging.getLogger(__name__)
+
 FIRE_MINIMIZATION_BATCH_STEPS = 50
+# Reduced potential (kT) substituted for non-finite energy evaluations; large
+# enough to give zero weight in MBAR while remaining a finite float64.
+OVERFLOW_REDUCED_POTENTIAL = 1.0e20
+# Reduced potentials (kT) below this are printed for debugging.
+NEGATIVE_ENERGY_REPORT_THRESHOLD = -1.0e10
 RESTART_MINIMIZATION_ERROR = (
     "Post-restart minimization requires rebuilding standard-force states with setup(); "
     "normal checkpoint continuation does not require minimization"
@@ -367,7 +376,52 @@ class CuPOHybridRepexSampler(HybridRepexSampler):
         """
         # OpenMMTools can evaluate initial/restored states before propagation.
         self._validate_replica_geometry()
-        return super()._compute_energies()
+        super()._compute_energies()
+        # Report before clamping so the raw values are visible.
+        self._print_large_negative_energies()
+        self._clamp_overflowed_energies()
+
+    def _print_large_negative_energies(self) -> None:
+        """Print reduced potentials below ``NEGATIVE_ENERGY_REPORT_THRESHOLD``.
+
+        Notes
+        -----
+        Covers sampled and unsampled states, including ``-inf``. Each line gives
+        the replica, its current state, the evaluated state and the raw value.
+        """
+        threshold = NEGATIVE_ENERGY_REPORT_THRESHOLD
+        for label, energies in (
+            ("state", self._energy_thermodynamic_states),
+            ("unsampled state", self._energy_unsampled_states),
+        ):
+            energies = np.atleast_2d(energies)
+            for replica_id, state_id in zip(*np.nonzero(energies < threshold)):
+                print(
+                    f"cuPO: reduced potential < {threshold:g} kT: replica {replica_id} "
+                    f"(in state {self._replica_thermodynamic_states[replica_id]}), "
+                    f"evaluated at {label} {state_id}: {energies[replica_id, state_id]}",
+                    flush=True,
+                )
+
+    def _clamp_overflowed_energies(self) -> None:
+        """Replace overflowed reduced potentials with a large positive value.
+
+        Notes
+        -----
+        NaN, infinite (either sign) and any value with magnitude above
+        ``OVERFLOW_REDUCED_POTENTIAL`` are set to ``+OVERFLOW_REDUCED_POTENTIAL``.
+        A failed evaluation must never look favourable: a huge negative
+        reduced potential would receive unbounded weight in MBAR.
+        """
+        for energies in (self._energy_thermodynamic_states, self._energy_unsampled_states):
+            with np.errstate(invalid="ignore"):
+                overflowed = ~(np.abs(energies) <= OVERFLOW_REDUCED_POTENTIAL)
+            if overflowed.any():
+                logger.warning(
+                    f"{int(overflowed.sum())} reduced potential(s) overflowed; "
+                    f"setting them to {OVERFLOW_REDUCED_POTENTIAL:g}"
+                )
+                energies[overflowed] = OVERFLOW_REDUCED_POTENTIAL
 
     def _validate_replica_geometry(self) -> None:
         """Collect replica geometry results and raise consistently across ranks.
