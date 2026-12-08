@@ -58,6 +58,7 @@ dependencies = [
   "pymbar>=4",
   "pytest-regressions",
   "pytest-rerunfailures",
+  "pytest-xdist",
   "pytest<9.2",
   "rdkit<2026.3",                    # https://github.com/OpenFreeEnergy/openfe/issues/2067
   "rich",
