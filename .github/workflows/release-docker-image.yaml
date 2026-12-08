@@ -152,7 +152,7 @@ jobs:
       - name: Setup Apptainer
         uses: eWaterCycle/setup-apptainer@4bb22c52d4f63406c49e94c804632975787312b3  # v2.0.0
         with:
-          apptainer-version: 1.3.4
+          apptainer-version: 1.5.5
 
       - name: Build Apptainer Image
         run: singularity build openfe_${{ steps.latest-version.outputs.VERSION }}.sif docker-daemon:${{ steps.fqirp.outputs.FQIRP }}
