@@ -28,9 +28,9 @@ from openmm import (
     MonteCarloBarostat,
     MonteCarloMembraneBarostat,
     NonbondedForce,
+    Vec3,
     XmlSerializer,
     app,
-    Vec3
 )
 from openmm import unit as omm_unit
 from openmmforcefields.generators import SMIRNOFFTemplateGenerator
@@ -2056,16 +2056,24 @@ def test_get_alchemical_waters_periodic_distance():
     top.addAtom("H2", app.element.hydrogen, water)
 
     top.setPeriodicBoxVectors(
-        (Vec3(2, 0, 0) * omm_unit.nanometer,
-         Vec3(0, 2, 0) * omm_unit.nanometer,
-         Vec3(0, 0, 2) * omm_unit.nanometer)
+        (
+            Vec3(2, 0, 0) * omm_unit.nanometer,
+            Vec3(0, 2, 0) * omm_unit.nanometer,
+            Vec3(0, 0, 2) * omm_unit.nanometer,
+        )
     )
-    xyz = np.array([
-        [0.05, 0.00, 0.0],  # ligand
-        [1.95, 0.00, 0.0],  # water oxygen, far away in absolute space, but close in periodic space
-        [1.96, 0.09, 0.0],
-        [1.96, -0.09, 0.0],
-    ])
+    xyz = np.array(
+        [
+            [0.05, 0.00, 0.0],  # ligand
+            [
+                1.95,
+                0.00,
+                0.0,
+            ],  # water oxygen, far away in absolute space, but close in periodic space
+            [1.96, 0.09, 0.0],
+            [1.96, -0.09, 0.0],
+        ]
+    )
 
     with pytest.raises(ValueError, match="There are no waters"):
         _ = topologyhelpers.get_alchemical_waters(
