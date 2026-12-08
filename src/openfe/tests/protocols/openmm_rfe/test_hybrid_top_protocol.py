@@ -747,8 +747,8 @@ def test_setup_ligand_system_cutoff(
             "rdkit",
             "nagl",
             marks=pytest.mark.skipif(
-                not HAS_NAGL or HAS_OPENEYE or sys.platform.startswith("darwin"),
-                reason="needs NAGL (without oechem) and/or on macos",
+                not HAS_NAGL,
+                reason="needs NAGL",
             ),
         ),
         pytest.param(

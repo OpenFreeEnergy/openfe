@@ -570,8 +570,8 @@ class PlainMDUnitMixin:
 
         Unlike ``Simulation.saveState()``, this omits Context and integrator
         parameters, so the State loads into a System that lacks the forces
-        used only during equilibration (e.g. restraints with a global
-        ``k_restraint`` parameter).
+        used only during equilibration (e.g. restraints controlled by a
+        global parameter).
         """
         state = simulation.context.getState(getPositions=True, getVelocities=True)
         with open(state_path, "w") as f:
@@ -1222,7 +1222,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 )
 
             state_path = output_dir / "equilibrated_state.xml"
-            # Save state without restrain parameters
+
             self._save_equilibrated_state(simulation=simulation, state_path=state_path)
 
             minimized_path = (
