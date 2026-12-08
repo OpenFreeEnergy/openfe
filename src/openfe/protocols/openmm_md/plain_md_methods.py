@@ -557,7 +557,7 @@ class PlainMDUnitMixin:
         Energy minimization, Equilibration and Production MD to be reused
         in multiple protocols
 
-        Legacy all-in-one path: still used by the ABFE and SepTop
+        Legacy path: still used by the ABFE and SepTop
         pre-equilibration. Remove once those protocols use BaseEquilibrationUnit.
 
         Parameters
@@ -1004,13 +1004,7 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
 
 
 class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
-    """Run PlainMD's existing minimization, optional NVT, and NPT stages.
-
-    ``system_pdb`` from PlainMD setup describes the entire System. A subset
-    PDB produced for visualization cannot construct an equivalent Simulation.
-    The common base does not define the physics: future alchemical protocols
-    must construct their own Systems, parameters, and equilibration schedules.
-    """
+    """Run PlainMD's existing minimization, optional NVT, and NPT stages."""
 
     def _execute(
         self,
