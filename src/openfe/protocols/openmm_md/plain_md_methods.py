@@ -1052,6 +1052,18 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     must construct their own Systems, parameters, and equilibration schedules.
     """
 
+    @staticmethod
+    def _reinitialize_velocities_for_production(
+        stages: list[EquilibrationStage]) -> bool:
+        """Whether production should draw new velocities.
+
+        Production (NPT) keeps the velocities of a final NPT stage, and draws
+        new ones otherwise: as in the original PlainMD implementation, where
+        production drew new velocities if NPT equilibration was skipped.
+        """
+        stages_run = [stage for stage in stages if stage.steps > 0]
+        return not (stages_run and stages_run[-1].barostat)
+
     def _execute(
         self,
         ctx: gufe.Context,
@@ -1175,16 +1187,16 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                         output_settings,
                         output_dir / output_settings.minimized_structure,
                     )
-
+            stages = self._get_stages(
+                equil_steps_nvt=equil_steps_nvt,
+                equil_steps_npt=equil_steps_npt,
+            )
             stage_progress = get_stage_progress(
-                stages=self._get_stages(
-                    equil_steps_nvt=equil_steps_nvt,
-                    equil_steps_npt=equil_steps_npt,
-                ),
+                stages=stages,
                 current_step_count=simulation.context.getStepCount(),
             )
 
-            # Checkpointing starts after minimization and covers NVT/NPT.
+            # Checkpointing starts after minimization and covers all stages.
             if checkpoint_path is not None:
                 checkpoint_interval = settings_validation.get_simsteps(
                     sim_length=output_settings.checkpoint_interval,
@@ -1217,7 +1229,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                     temperature=thermo_settings.temperature,
                     barostat_frequency=integrator_settings.barostat_frequency,
                     output_settings=output_settings,
-                    output_path=stage_pdbs[progress.stage.name],
+                    output_path=stage_pdbs.get(progress.stage.name),
                     verbose=verbose,
                 )
 
@@ -1233,7 +1245,9 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             return {
                 "equilibrated_state": state_path,
                 "equilibration_end_step": simulation.context.getStepCount(),
-                "reinitialize_velocities_for_production": equil_steps_npt == 0,
+                "reinitialize_velocities_for_production": (
+                    self._reinitialize_velocities_for_production(stages)
+                ),
                 "minimized_pdb": (
                     minimized_path
                     if minimized_path is not None and minimized_path.is_file()
