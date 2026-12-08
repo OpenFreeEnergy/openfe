@@ -2,8 +2,8 @@
 # For details, see https://github.com/OpenFreeEnergy/openfe
 
 import copy
-import numpy as np
 
+import numpy as np
 import openmm
 from openff.units import Quantity
 from openff.units.openmm import to_openmm
@@ -21,7 +21,7 @@ def _verify_spring_constant(spring_constant: Quantity) -> None:
     compatible with kilojoule/mole/nm**2.
     """
     if not isinstance(spring_constant, Quantity):
-        errmsg = f"spring_constant must be an openff.units.Quantity"
+        errmsg = "spring_constant must be an openff.units.Quantity"
         raise ValueError(errmsg)
 
     expected_units = "kilojoule_per_mole / nanometer ** 2"

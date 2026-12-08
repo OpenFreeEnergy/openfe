@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-
 from openff.units import Quantity
 
 
@@ -135,6 +134,7 @@ def get_stage_progress(
         stage_start += stage.steps
     return progress
 
+
 def get_max_restraint_spring_constant(
     stages: list[EquilibrationStage],
     minimization_spring_constant: Quantity | None = None,
@@ -153,9 +153,9 @@ def get_max_restraint_spring_constant(
       The largest spring constant, or ``None`` if no stage is restrained
       (all spring constants are ``None`` or zero).
     """
-    spring_constants = [
-        stage.restraint_spring_constant for stage in stages if stage.steps > 0
-        ] + [minimization_spring_constant]
+    spring_constants = [stage.restraint_spring_constant for stage in stages if stage.steps > 0] + [
+        minimization_spring_constant
+    ]
     spring_constants = [k for k in spring_constants if k is not None and k.m > 0]
     if not spring_constants:
         return None
@@ -166,22 +166,22 @@ def get_positional_restraint_scale(
     spring_constant: Quantity | None, max_spring_constant: Quantity
 ) -> float:
     """
-    Get the positional restraint scaling for a stage.
+     Get the positional restraint scaling for a stage.
 
-    Parameters
-    ----------
-   spring_constant : openff.units.Quantity | None
-      he spring constant to apply, e.g. a stage's
-      ``restraint_spring_constant``. ``None`` means unrestrained.
-    max_spring_constant : openff.units.Quantity
-      The spring constant the restraint Force was built with, i.e. the
-      result of :func:`get_max_restraint_spring_constant`.
+     Parameters
+     ----------
+    spring_constant : openff.units.Quantity | None
+       he spring constant to apply, e.g. a stage's
+       ``restraint_spring_constant``. ``None`` means unrestrained.
+     max_spring_constant : openff.units.Quantity
+       The spring constant the restraint Force was built with, i.e. the
+       result of :func:`get_max_restraint_spring_constant`.
 
-    Returns
-    -------
-    float
-      ``spring_constant / max_spring_constant``, or 0 if ``spring_constant``
-      is ``None``.
+     Returns
+     -------
+     float
+       ``spring_constant / max_spring_constant``, or 0 if ``spring_constant``
+       is ``None``.
     """
     if spring_constant is None:
         return 0.0

@@ -1190,7 +1190,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         output_settings = protocol_settings.output_settings
         integrator_settings = protocol_settings.integrator_settings
 
-        stages = self._get_stages( equil_steps_nvt = equil_steps_nvt, equil_steps_npt = equil_steps_npt)
+        stages = self._get_stages(equil_steps_nvt=equil_steps_nvt, equil_steps_npt=equil_steps_npt)
         minimization_spring_constant = self._get_minimization_restraint_spring_constant()
         max_restraint_spring_constant = get_max_restraint_spring_constant(
             stages=stages,
@@ -1201,8 +1201,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             system = get_restrained_system(
                 system=system,
                 reference_positions=state_input.positions,
-                restrained_atoms=self._get_restrained_atoms(
-                    state_input=state_input),
+                restrained_atoms=self._get_restrained_atoms(state_input=state_input),
                 spring_constant=max_restraint_spring_constant,
             )
 

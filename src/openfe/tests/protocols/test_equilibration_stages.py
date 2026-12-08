@@ -1,7 +1,7 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
-import pytest
 import numpy as np
+import pytest
 from openff.units import unit
 
 from openfe.protocols.openmm_utils.equilibration_stages import (
@@ -90,7 +90,6 @@ def _restrained_stage(name, spring_constant):
 def test_invalid_restraint_spring_constant(spring_constant, errmsg):
     with pytest.raises(ValueError, match=errmsg):
         _restrained_stage("NVT", spring_constant)
-
 
 
 @pytest.mark.parametrize(
