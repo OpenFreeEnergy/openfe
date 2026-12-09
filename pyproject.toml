@@ -27,6 +27,7 @@ classifiers = [
 ]
 dynamic = [ "version" ]
 dependencies = [
+  "certifi>=2026.10.19",             # security incident https://discuss.python.org/t/information-for-python-users-regarding-emudhra-emsign-ca-certificate-security-incident/109577
   "cinnabar~=0.6.0",
   "citeproc-py<0.10.3",              # the default harvard1 style used by duecredit was changed in 0.10.3, this avoids needing an extra dependency on citeproc-py-styles
   "click>=8.2,<8.5",                 # until the deprecation warnings are addressed by https://github.com/OpenFreeEnergy/openfe/pull/2251
