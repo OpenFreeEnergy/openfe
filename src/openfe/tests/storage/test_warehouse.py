@@ -1,15 +1,15 @@
-import shutil
 import tempfile
-from importlib import resources
 from pathlib import Path
 from typing import Literal
 from unittest import mock
 
+import pooch
 import pytest
 from gufe.storage.externalresource import MemoryStorage
 from gufe.tokenization import GufeTokenizable
 from openff.units import unit
 
+from openfe.data._registry import POOCH_CACHE, zenodo_warehouse_partial
 from openfe.storage.utils import warehouse_to_legacy_json
 from openfe.storage.warehouse import (
     FileSystemWarehouse,
@@ -20,10 +20,11 @@ from openfe.storage.warehouse import (
 
 class TestWarehouseBaseClass:
     def test_store_protocol_dag_result(self):
+        # TODO: if we decide to store ProtocolDAGResults
         pytest.skip("Not implemented yet")
 
     @staticmethod
-    def _build_stores() -> WarehouseStores:
+    def _build_memory_stores() -> WarehouseStores:
         return WarehouseStores(
             setup=MemoryStorage(),
             results=MemoryStorage(),
@@ -44,7 +45,7 @@ class TestWarehouseBaseClass:
         load_func_name,
         store_name: Literal["setup", "results", "tasks"],
     ):
-        stores = TestWarehouseBaseClass._build_stores()
+        stores = TestWarehouseBaseClass._build_memory_stores()
         client = WarehouseBaseClass(stores=stores, name="test_warehouse")
         store_func = getattr(client, store_func_name)
         load_func = getattr(client, load_func_name)
@@ -66,7 +67,7 @@ class TestWarehouseBaseClass:
         load_func_name,
         store_name: Literal["setup", "results", "tasks"],
     ):
-        stores = TestWarehouseBaseClass._build_stores()
+        stores = TestWarehouseBaseClass._build_memory_stores()
         client = WarehouseBaseClass(stores=stores, name="test_warehouse")
         store_func = getattr(client, store_func_name)
         load_func = getattr(client, load_func_name)
@@ -96,7 +97,7 @@ class TestWarehouseBaseClass:
 
     def test_store_task_writes_to_tasks_store(self, dummy_abfe_transformation):
         unit = self._get_protocol_unit(dummy_abfe_transformation)
-        stores = self._build_stores()
+        stores = self._build_memory_stores()
         client = WarehouseBaseClass(stores, name="test_warehouse")
         client.store_task(unit)
 
@@ -107,7 +108,7 @@ class TestWarehouseBaseClass:
 
     def test_exists_finds_task_key(self, dummy_abfe_transformation):
         unit = self._get_protocol_unit(dummy_abfe_transformation)
-        stores = self._build_stores()
+        stores = self._build_memory_stores()
         client = WarehouseBaseClass(stores, "test_warehouse")
 
         client.store_task(unit)
@@ -116,7 +117,7 @@ class TestWarehouseBaseClass:
 
     def test_load_task_returns_object(self, dummy_abfe_transformation):
         unit = self._get_protocol_unit(dummy_abfe_transformation)
-        stores = self._build_stores()
+        stores = self._build_memory_stores()
         client = WarehouseBaseClass(stores, name="test_warehouse")
 
         client.store_task(unit)
@@ -127,7 +128,7 @@ class TestWarehouseBaseClass:
 
     def test_load_task_wrong_type(self, dummy_abfe_transformation):
         transformation = dummy_abfe_transformation
-        stores = self._build_stores()
+        stores = self._build_memory_stores()
         client = WarehouseBaseClass(stores, name="test_warehouse")
 
         client.store_setup_tokenizable(transformation)
@@ -136,7 +137,7 @@ class TestWarehouseBaseClass:
 
     def test_store_load_protocol_dag_wrong_type(self, dummy_abfe_transformation):
         transformation = dummy_abfe_transformation
-        stores = self._build_stores()
+        stores = self._build_memory_stores()
         client = WarehouseBaseClass(stores, name="test_warehouse")
 
         with pytest.raises(TypeError, match="Unable to write"):
@@ -248,7 +249,7 @@ class TestFileSystemWarehouse:
             "load_setup_tokenizable",
         )
 
-    def test_filesystemwarehouse_has_shared_and_tasks_stores(self, dummy_abfe_transformation):
+    def test_filesystem_warehouse_has_shared_and_tasks_stores(self, dummy_abfe_transformation):
         unit = TestWarehouseBaseClass._get_protocol_unit(dummy_abfe_transformation)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -291,21 +292,26 @@ class TestFileSystemWarehouse:
         )
 
 
+pooch_warehouse_partial = pooch.create(
+    path=POOCH_CACHE,
+    base_url=zenodo_warehouse_partial["base_url"],
+    registry={zenodo_warehouse_partial["fname"]: zenodo_warehouse_partial["known_hash"]},
+)
+
+
 @pytest.fixture
-def warehouse_partial_failure():
-    with resources.path("openfe.tests", "data") as data_dir:
-        warehouse_dir = data_dir / "warehouse_data"
-        if not (warehouse_dir).exists():
-            shutil.unpack_archive(warehouse_dir.with_suffix(".tar.gz"), data_dir, format="gztar")
-        warehouse = FileSystemWarehouse.from_dir(root_dir=warehouse_dir / "warehouse_mcl1")
-        return warehouse
+def warehouse_partial_dir() -> Path:
+    pooch_warehouse_partial.fetch("warehouse_data.tar.gz", processor=pooch.Untar())
+    warehouse_dir = Path(POOCH_CACHE) / "warehouse_data.tar.gz.untar/warehouse_data/warehouse_mcl1"
+
+    return warehouse_dir
 
 
 class TestWarehouseResultsGathering:
-    def test_gather_results(self, warehouse_partial_failure):
-        wh = warehouse_partial_failure
+    def test_gather_results(self, warehouse_partial_dir):
+        wh = FileSystemWarehouse.from_dir(root_dir=warehouse_partial_dir)
+
         result_edges = wh.gather_all_results()
-        # TODO: how much to check here
 
         results_ok = [dag.ok() for _, dag in result_edges]
         assert sorted(results_ok) == [False, True, True, True]  # one failed edge
@@ -318,11 +324,19 @@ class TestWarehouseResultsGathering:
         assert expected_estimates == estimates
         assert len(result_edges) == 4
 
-    def test_convert_to_quickrun_output(self, warehouse_partial_failure, tmp_path):
-        wh = warehouse_partial_failure
+    def test_to_legacy_json(self, warehouse_partial_dir, tmp_path):
+        wh = FileSystemWarehouse.from_dir(root_dir=warehouse_partial_dir)
         result_edges = wh.gather_all_results()
         out_dir = tmp_path / "quickrun_style_output"
         warehouse_to_legacy_json(result_edges, out_dir=out_dir)
         assert out_dir.is_dir()
         out_files = [str(p.name) for p in out_dir.rglob("Trans*")]
         assert len(out_files) == 4
+
+    def test_to_legacy_json_outdir_exists(self, warehouse_partial_dir, tmp_path):
+        wh = FileSystemWarehouse.from_dir(root_dir=warehouse_partial_dir)
+        result_edges = wh.gather_all_results()
+        out_dir = tmp_path / "quickrun_style_output"
+        out_dir.mkdir()
+        with pytest.raises(FileExistsError):
+            warehouse_to_legacy_json(result_edges, out_dir=out_dir)
