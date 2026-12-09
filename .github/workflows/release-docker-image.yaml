@@ -29,141 +29,141 @@ jobs:
       packages: write
 
     steps:
-    #   # see https://dev.to/mathio/squeezing-disk-space-from-github-actions-runners-an-engineers-guide-3pjg
-    #   - name: Aggressive cleanup
-    #     run: |
-    #       # remove unneeded packages to avoid running out of memory
-    #       # Remove Java (JDKs)
-    #       sudo rm -rf /usr/lib/jvm
+      # see https://dev.to/mathio/squeezing-disk-space-from-github-actions-runners-an-engineers-guide-3pjg
+      - name: Aggressive cleanup
+        run: |
+          # remove unneeded packages to avoid running out of memory
+          # Remove Java (JDKs)
+          sudo rm -rf /usr/lib/jvm
       
-    #       # Remove .NET SDKs
-    #       sudo rm -rf /usr/share/dotnet
+          # Remove .NET SDKs
+          sudo rm -rf /usr/share/dotnet
       
-    #       # Remove Swift toolchain
-    #       sudo rm -rf /usr/share/swift
+          # Remove Swift toolchain
+          sudo rm -rf /usr/share/swift
       
-    #       # Remove Haskell (GHC)
-    #       sudo rm -rf /usr/local/.ghcup
+          # Remove Haskell (GHC)
+          sudo rm -rf /usr/local/.ghcup
       
-    #       # Remove Julia
-    #       sudo rm -rf /usr/local/julia*
+          # Remove Julia
+          sudo rm -rf /usr/local/julia*
       
-    #       # Remove Android SDKs
-    #       sudo rm -rf /usr/local/lib/android
+          # Remove Android SDKs
+          sudo rm -rf /usr/local/lib/android
       
-    #       # Remove Chromium (optional if not using for browser tests)
-    #       sudo rm -rf /usr/local/share/chromium
+          # Remove Chromium (optional if not using for browser tests)
+          sudo rm -rf /usr/local/share/chromium
       
-    #       # Remove Microsoft/Edge and Google Chrome builds
-    #       sudo rm -rf /opt/microsoft /opt/google
+          # Remove Microsoft/Edge and Google Chrome builds
+          sudo rm -rf /opt/microsoft /opt/google
       
-    #       # Remove Azure CLI
-    #       sudo rm -rf /opt/az
+          # Remove Azure CLI
+          sudo rm -rf /opt/az
       
-    #       # Remove PowerShell
-    #       sudo rm -rf /usr/local/share/powershell
+          # Remove PowerShell
+          sudo rm -rf /usr/local/share/powershell
       
-    #       # Remove CodeQL and other toolcaches
-    #       sudo rm -rf /opt/hostedtoolcache
+          # Remove CodeQL and other toolcaches
+          sudo rm -rf /opt/hostedtoolcache
       
-    #       docker system prune -af || true
-    #       docker builder prune -af || true
-    #       df -h
+          docker system prune -af || true
+          docker builder prune -af || true
+          df -h
 
-    #   - name: Checkout repository
-    #     uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
-    #     with:
-    #       fetch-depth: 0
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          fetch-depth: 0
 
-    #   - name: Get Latest Version
-    #     id: latest-version
-    #     run: |
-    #       REPO="${{ github.repository }}"
-    #       VERSION=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-    #         "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name | ltrimstr("v")')
-    #       echo $VERSION
-    #       echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+      - name: Get Latest Version
+        id: latest-version
+        run: |
+          REPO="${{ github.repository }}"
+          VERSION=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name | ltrimstr("v")')
+          echo $VERSION
+          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
 
-    #   - name: Print Latest Version
-    #     run: echo ${{ steps.latest-version.outputs.VERSION }}
+      - name: Print Latest Version
+        run: echo ${{ steps.latest-version.outputs.VERSION }}
 
-    #   - name: Create fully qualified image registry path
-    #     id: fqirp
-    #     run: |
-    #       FQIRP=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.latest-version.outputs.VERSION }}
-    #       echo "FQIRP=$FQIRP" >> $GITHUB_OUTPUT
+      - name: Create fully qualified image registry path
+        id: fqirp
+        run: |
+          FQIRP=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.latest-version.outputs.VERSION }}
+          echo "FQIRP=$FQIRP" >> $GITHUB_OUTPUT
 
-    #   - name: Print FQIRP
-    #     run: echo ${{ steps.fqirp.outputs.FQIRP  }}
+      - name: Print FQIRP
+        run: echo ${{ steps.fqirp.outputs.FQIRP  }}
 
-    #   - name: Log in to the Container registry
-    #     uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
-    #     with:
-    #       registry: ${{ env.REGISTRY }}
-    #       username: ${{ github.actor }}
-    #       password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-    #   - name: Extract metadata (tags, labels) for Docker
-    #     id: meta
-    #     uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
-    #     with:
-    #       images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-    #       tags: |
-    #         type=schedule,pattern=nightly,enable=true,priority=1000
-    #         type=ref,event=branch,enable=true,priority=600
-    #         type=ref,event=tag,enable=true,priority=600
-    #         type=ref,event=pr,prefix=pr-,enable=true,priority=600
-    #         type=semver,pattern={{major}}.{{minor}}
-    #         type=semver,pattern={{version}}
-    #         type=sha
-    #         ${{ steps.latest-version.outputs.VERSION }}
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=schedule,pattern=nightly,enable=true,priority=1000
+            type=ref,event=branch,enable=true,priority=600
+            type=ref,event=tag,enable=true,priority=600
+            type=ref,event=pr,prefix=pr-,enable=true,priority=600
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}}
+            type=sha
+            ${{ steps.latest-version.outputs.VERSION }}
 
-    #   - name: Build and export to Docker
-    #     uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # 7.4.0
-    #     with:
-    #       context: .
-    #       file: production/Dockerfile
-    #       load: true
-    #       push: false
-    #       tags: ${{ steps.meta.outputs.tags }}
-    #       labels: ${{ steps.meta.outputs.labels }}
-    #       build-args: |
-    #         VERSION=${{ steps.latest-version.outputs.VERSION }}
+      - name: Build and export to Docker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # 7.4.0
+        with:
+          context: .
+          file: production/Dockerfile
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.latest-version.outputs.VERSION }}
 
-    #   - name: Test image
-    #     run: |
-    #       docker run --rm ${{ steps.fqirp.outputs.FQIRP }} openfe --help
-    #       docker run --rm ${{ steps.fqirp.outputs.FQIRP }} openfe --version
-    #       docker run --rm ${{ steps.fqirp.outputs.FQIRP }} python -c "import gufe; print(f'{gufe.__version__=}')"
-    #       docker run --rm ${{ steps.fqirp.outputs.FQIRP }} pytest --pyargs gufe -v
-    #       docker run --rm ${{ steps.fqirp.outputs.FQIRP }} pytest --pyargs openfe openfecli -v
+      - name: Test image
+        run: |
+          docker run --rm ${{ steps.fqirp.outputs.FQIRP }} openfe --help
+          docker run --rm ${{ steps.fqirp.outputs.FQIRP }} openfe --version
+          docker run --rm ${{ steps.fqirp.outputs.FQIRP }} python -c "import gufe; print(f'{gufe.__version__=}')"
+          docker run --rm ${{ steps.fqirp.outputs.FQIRP }} pytest --pyargs gufe -v
+          docker run --rm ${{ steps.fqirp.outputs.FQIRP }} pytest --pyargs openfe openfecli -v
 
-    #   - name: Push Docker image
-    #     uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # 7.4.0
-    #     with:
-    #       context: .
-    #       file: production/Dockerfile
-    #       push: true
-    #       tags: ${{ steps.meta.outputs.tags }}
-    #       labels: ${{ steps.meta.outputs.labels }}
-    #       build-args: |
-    #         VERSION=${{ steps.latest-version.outputs.VERSION }}
+      - name: Push Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # 7.4.0
+        with:
+          context: .
+          file: production/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.latest-version.outputs.VERSION }}
 
       - name: Setup Apptainer
         uses: eWaterCycle/setup-apptainer@95b5c781df5f72fd2271cc3cff06904a09d2a087  # v3.0.0
         with:
           apptainer-version: 1.5.5
 
-      # - name: Build Apptainer Image
-      #   run: singularity build openfe_${{ steps.latest-version.outputs.VERSION }}.sif docker-daemon:${{ steps.fqirp.outputs.FQIRP }}
+      - name: Build Apptainer Image
+        run: singularity build openfe_${{ steps.latest-version.outputs.VERSION }}.sif docker-daemon:${{ steps.fqirp.outputs.FQIRP }}
 
-      # - name: Test & Push Apptainer Image
-      #   run: |
-      #     mkdir test_apptainer
-      #     cd test_apptainer
-      #     singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif openfe --help
-      #     singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif openfe --version
-      #     singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif pytest --pyargs openfe openfecli -v -n auto
-      #     echo ${{ secrets.GITHUB_TOKEN }} | singularity remote login -u ${{ secrets.GHCR_USERNAME }} --password-stdin oras://ghcr.io
-      #     singularity push ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif oras://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.latest-version.outputs.VERSION }}-apptainer
-      #     singularity push ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif oras://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-apptainer
+      - name: Test & Push Apptainer Image
+        run: |
+          mkdir test_apptainer
+          cd test_apptainer
+          singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif openfe --help
+          singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif openfe --version
+          singularity run ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif pytest --pyargs openfe openfecli -v -n auto
+          echo ${{ secrets.GITHUB_TOKEN }} | singularity remote login -u ${{ secrets.GHCR_USERNAME }} --password-stdin oras://ghcr.io
+          singularity push ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif oras://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.latest-version.outputs.VERSION }}-apptainer
+          singularity push ../openfe_${{ steps.latest-version.outputs.VERSION }}.sif oras://${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-apptainer
