@@ -7,16 +7,12 @@ from openff.units import unit as offunit
 
 import openfe
 from openfe.protocols.openmm_afe import AbsoluteBindingProtocol
-from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL, HAS_OPENEYE
+from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL
 
 
 @pytest.mark.integration
 @pytest.mark.flaky(reruns=3)  # pytest-rerunfailures; we can get bad minimisation
 @pytest.mark.skipif(not HAS_NAGL, reason="need NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE and HAS_NAGL,
-    reason="NAGL/openeye incompatibility. See https://github.com/openforcefield/openff-nagl/issues/177",
-)
 @pytest.mark.parametrize("platform", ["CUDA"])
 def test_openmm_run_engine(
     platform,
@@ -126,6 +122,17 @@ def test_openmm_run_engine(
             nc = pur.outputs["trajectory"]
             assert nc == sim_shared / f"{pur.outputs['simtype']}.nc"
             assert nc.exists()
+
+            # Check the structural analysis outputs
+            assert "structural_analysis_error" not in pur.outputs
+            npz = pur.outputs["structural_analysis"]
+            assert npz == unit_shared / "structural_analysis.npz"
+            assert npz.exists()
+
+            assert (unit_shared / "ligand_RMSD.png").exists()
+            complex_pngs = ["ligand_COM_drift.png", "protein_2D_RMSD.png"]
+            for png in complex_pngs:
+                assert (unit_shared / png).exists() == (phase == "complex")
 
     # Test results methods that need files present
     results = protocol.gather([r])

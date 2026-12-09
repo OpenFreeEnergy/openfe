@@ -1,4 +1,4 @@
-import json
+import pathlib
 import shutil
 from importlib import resources
 from unittest import mock
@@ -12,7 +12,6 @@ from openff.utilities.testing import skip_if_missing
 
 from openfe.protocols.openmm_utils.charge_generation import (
     HAS_NAGL,
-    HAS_OPENEYE,
 )
 from openfecli.commands.plan_rhfe_network import (
     plan_rhfe_network,
@@ -61,9 +60,6 @@ def validate_charges(smc):
 @pytest.mark.skipif(
     not HAS_NAGL,
     reason="needs NAGL",
-)
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
 )
 def test_plan_rhfe_network_main():
     from openfe.protocols.openmm_utils.omm_settings import OpenFFPartialChargeSettings
@@ -114,9 +110,6 @@ partial_charge:
 @pytest.mark.skipif(
     not HAS_NAGL,
     reason="needs NAGL",
-)
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
 )
 def test_plan_rhfe_network(mol_dir_args, tmp_path, yaml_nagl_settings):
     """
@@ -193,9 +186,6 @@ partial_charge:
     not HAS_NAGL,
     reason="needs NAGL",
 )
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_custom_yaml_plan_rhfe_smoke_test(custom_yaml_settings, mol_dir_args, tmp_path):
     settings_path = tmp_path / "settings.yaml"
     with open(settings_path, "w") as f:
@@ -225,9 +215,6 @@ def test_custom_yaml_plan_rhfe_smoke_test(custom_yaml_settings, mol_dir_args, tm
     not HAS_NAGL,
     reason="needs NAGL",
 )
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_plan_rhfe_network_charge_overwrite(dummy_charge_dir_args, tmp_path, yaml_nagl_settings, overwrite):  # fmt: skip
     # make sure the dummy charges are overwritten when requested
 
@@ -236,7 +223,7 @@ def test_plan_rhfe_network_charge_overwrite(dummy_charge_dir_args, tmp_path, yam
     with open(settings_path, "w") as f:
         f.write(yaml_nagl_settings)
 
-    args = dummy_charge_dir_args + ["-s", settings_path]
+    args = dummy_charge_dir_args + ["-s", settings_path] + ["--networks-only"]
 
     # get the input charges for the molecules to check they have been overwritten
     charges_by_name = {}
@@ -254,6 +241,10 @@ def test_plan_rhfe_network_charge_overwrite(dummy_charge_dir_args, tmp_path, yam
         assert result.exit_code == 0
         if overwrite:
             assert "Overwriting partial charges" in result.output
+
+        # make sure --networks-only works as expected
+        assert not pathlib.Path("alchemicalNetwork", "transformations").is_dir()
+        assert pathlib.Path("alchemicalNetwork", "ligand_network.graphml").is_file()
 
         network = AlchemicalNetwork.from_json("alchemicalNetwork/alchemicalNetwork.json")
         # make sure the ligands don't have dummy charges

@@ -3,17 +3,15 @@ from importlib import resources
 
 import numpy as np
 import pytest
-from click import ClickException
+import yaml
 from click.testing import CliRunner
 from gufe import SmallMoleculeComponent
 from openff.toolkit import Molecule
 from openff.units import unit
-from openff.utilities.testing import skip_if_missing
 from rdkit import Chem
 
 from openfe.protocols.openmm_utils.charge_generation import (
     HAS_NAGL,
-    HAS_OPENEYE,
 )
 from openfecli.commands.generate_partial_charges import charge_molecules
 
@@ -138,9 +136,6 @@ def test_charge_molecules_overwrite(
     not HAS_NAGL,
     reason="needs NAGL",
 )
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_charge_settings(
     benzene_modifications_filepath, tmp_path, caplog, yaml_nagl_settings, ncores
 ):
@@ -188,3 +183,72 @@ def test_charge_settings(
             output_order.append(smc.name)
 
         assert input_order == output_order
+
+
+def test_charge_molecules_missing_force_fields(methane, tmp_path):
+    # make sure an error is raised if we try to use forcefield charges without specifying a forcefield
+    runner = CliRunner()
+    mol_path = tmp_path / "methane.sdf"
+    methane.to_file(str(mol_path), "sdf")
+    out_path = str(tmp_path / "charged_methane.sdf")
+
+    settings = {
+        "partial_charge": {
+            "method": "forcefield",
+        }
+    }
+
+    settings_path = tmp_path / "settings.yaml"
+    yaml.safe_dump(settings, open(settings_path, "w"))
+
+    with runner.isolated_filesystem():
+        # # check an error is raised if we try to overwrite the input
+        with pytest.raises(
+            ExceptionGroup,
+            match="Partial charge generation failed for 1 molecules.",
+        ) as excinfo:
+            _ = runner.invoke(
+                charge_molecules,
+                ["-M", mol_path, "-o", out_path, "-s", settings_path],
+                catch_exceptions=False,
+            )
+            assert (
+                "The forcefield method requires a force field or list of force fields' to be provided via `forcefields`."
+                in str(excinfo.value)
+            )
+
+
+@pytest.mark.skipif(
+    not HAS_NAGL,
+    reason="needs NAGL",
+)
+def test_charge_molecules_from_forcefield(methane, tmp_path):
+    # make sure we can use forcefield charges if we specify a forcefield
+    runner = CliRunner()
+    mol_path = tmp_path / "methane.sdf"
+    methane.to_file(str(mol_path), "sdf")
+    out_path = str(tmp_path / "charged_methane.sdf")
+
+    settings = {
+        "partial_charge": {
+            "method": "forcefield",
+            "settings": {"forcefields": ["openff-2.3.0"]},
+        }
+    }
+
+    settings_path = tmp_path / "settings.yaml"
+    yaml.safe_dump(settings, open(settings_path, "w"))
+
+    with runner.isolated_filesystem():
+        result = runner.invoke(
+            charge_molecules,
+            ["-M", mol_path, "-o", out_path, "-s", settings_path],
+            catch_exceptions=False,
+        )
+        assert result.exit_code == 0
+        assert "Partial Charge Generation: forcefield" in result.output
+
+        # make sure the charges have been saved
+        methane_out = SmallMoleculeComponent.from_sdf_file(filename=out_path)
+        off_methane_out = methane_out.to_openff()
+        assert off_methane_out.partial_charges is not None
