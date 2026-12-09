@@ -441,6 +441,10 @@ class PlainMDUnitMixin:
         Work out the remaining steps for each phase of the simulation based on the current step count,
         and determine if production has already started.
 
+        Legacy helper for the old single-unit run. It's only called from _run_MD,
+        and ABFE and SepTop still use _run_MD for their own equilibration.
+        Remove once they've switched to the BaseEquilibrationUnit
+
         Returns
         -------
         equil_steps_nvt : int
@@ -503,6 +507,28 @@ class PlainMDUnitMixin:
         )
 
         return simulation, integrator
+
+    @staticmethod
+    def _check_restart(output_settings: MDOutputSettings, shared_path: pathlib.Path):
+        """
+        Check if we are doing a restart.
+
+        Parameters
+        ----------
+        output_settings : MDOutputSettings
+          The simulation output settings
+        shared_path : pathlib.Path
+          The shared directory where we should be looking for existing files.
+
+        Notes
+        -----
+        For now this just checks if the checkpoint state file is present in the
+        shared directory but in the future this may expand depending on
+        how warehouse works.
+        """
+        checkpoint = shared_path / output_settings.checkpoint_storage_filename
+
+        return checkpoint.is_file()
 
     @staticmethod
     def _add_checkpoint_reporter(
@@ -1113,9 +1139,8 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             if dry:
                 return {"debug": {"system": state_input.system}}
 
-            checkpoint_name = output_settings.checkpoint_storage_filename
-            checkpoint_path = output_dir / checkpoint_name if checkpoint_name else None
-            restart = checkpoint_path is not None and checkpoint_path.is_file()
+            checkpoint_path = output_dir / output_settings.checkpoint_storage_filename
+            restart = self._check_restart(output_settings, output_dir)
             if restart:
                 if verbose:
                     logger.info("Restarting simulation from checkpoint state")
@@ -1140,18 +1165,17 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             )
 
             # Checkpointing starts after minimization and covers NVT/NPT.
-            if checkpoint_path is not None:
-                checkpoint_interval = settings_validation.get_simsteps(
-                    sim_length=output_settings.checkpoint_interval,
-                    timestep=integrator_settings.timestep,
-                    mc_steps=1,
-                )
+            checkpoint_interval = settings_validation.get_simsteps(
+                sim_length=output_settings.checkpoint_interval,
+                timestep=integrator_settings.timestep,
+                mc_steps=1,
+            )
 
-                self._add_checkpoint_reporter(
-                    simulation=simulation,
-                    checkpoint_path=checkpoint_path,
-                    checkpoint_interval=checkpoint_interval,
-                )
+            self._add_checkpoint_reporter(
+                simulation=simulation,
+                checkpoint_path=checkpoint_path,
+                checkpoint_interval=checkpoint_interval,
+            )
 
             nvt_path = (
                 output_dir / output_settings.equil_nvt_structure
@@ -1231,28 +1255,6 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
 
     Checkpoint files in this unit's shared directory cover *production only*.
     """
-
-    @staticmethod
-    def _check_restart(output_settings: MDOutputSettings, shared_path: pathlib.Path):
-        """
-        Check if we are doing a restart.
-
-        Parameters
-        ----------
-        output_settings : MDOutputSettings
-          The simulation output settings
-        shared_path : pathlib.Path
-          The shared directory where we should be looking for existing files.
-
-        Notes
-        -----
-        For now this just checks if the checkpoint state file is present in the
-        shared directory but in the future this may expand depending on
-        how warehouse works.
-        """
-        checkpoint = shared_path / output_settings.checkpoint_storage_filename
-
-        return checkpoint.is_file()
 
     @staticmethod
     def _get_remaining_production_steps(
@@ -1346,6 +1348,7 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             topology=topology,
             protocol_settings=protocol_settings,
         )
+        checkpoint_path = self.shared_basepath / output_settings.checkpoint_storage_filename
 
         try:
             if dry:
@@ -1355,7 +1358,7 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             if restart:
                 if verbose:
                     logger.info("Restarting simulation from checkpoint state")
-                state_path = self.shared_basepath / output_settings.checkpoint_storage_filename
+                state_path = checkpoint_path
             else:
                 state_path = pathlib.Path(equilibrated_state)
 
@@ -1375,8 +1378,6 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
                 timestep=timestep,
                 mc_steps=1,
             )
-            checkpoint_name = output_settings.checkpoint_storage_filename
-            checkpoint_path = self.shared_basepath / checkpoint_name if checkpoint_name else None
 
             self._add_checkpoint_reporter(
                 simulation=simulation,
@@ -1446,19 +1447,13 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             if not dry:
                 del integrator, simulation
 
-        checkpoint_name = output_settings.checkpoint_storage_filename
-        checkpoint_path = self.shared_basepath / checkpoint_name if checkpoint_name else None
         return {
             "nc": (
                 self.shared_basepath / output_settings.production_trajectory_filename
                 if output_settings.production_trajectory_filename
                 else None
             ),
-            "last_checkpoint": (
-                checkpoint_path
-                if checkpoint_path is not None and checkpoint_path.is_file()
-                else None
-            ),
+            "last_checkpoint": checkpoint_path if checkpoint_path.is_file() else None,
         }
 
     def _execute(
