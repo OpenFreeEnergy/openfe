@@ -15,7 +15,7 @@ from openfe import (
     SmallMoleculeComponent,
     SolventComponent,
 )
-from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL, HAS_OPENEYE
+from openfe.protocols.openmm_utils.charge_generation import HAS_NAGL
 from openfe.protocols.openmm_utils.omm_settings import OpenFFPartialChargeSettings
 from openfe.setup import (
     LomapAtomMapper,
@@ -98,9 +98,6 @@ def ligs_23_55() -> list[SmallMoleculeComponent]:
 
 
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 @pytest.mark.parametrize(
     "protein_fixture", ["T4_protein_component", "a2a_protein_membrane_component"]
 )
@@ -156,9 +153,6 @@ partial_charge:
 
 
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 @pytest.mark.parametrize("protein_fixture", ["protein_args", "protein_membrane_args"])
 def test_plan_rbfe_network(mol_dir_args, request, protein_fixture, tmp_path, yaml_nagl_settings):
     """
@@ -250,9 +244,6 @@ def test_plan_rbfe_network_n_repeats(mol_dir_args, protein_args, input_n_repeat,
     ],
 )
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_plan_rbfe_network_charge_overwrite(dummy_charge_dir_args, protein_args, tmp_path, yaml_nagl_settings, overwrite):  # fmt: skip
     # make sure the dummy charges are overwritten when requested
 
@@ -306,9 +297,6 @@ def eg5_files():
 
 
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_plan_rbfe_network_cofactors(eg5_files, tmp_path, yaml_nagl_settings):
     # use nagl charges for CI speed!
     settings_path = tmp_path / "settings.yaml"
@@ -411,9 +399,6 @@ partial_charge:
 
 
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_lomap_yaml_plan_rbfe_smoke_test(lomap_yaml_settings, cdk8_files, tmp_path):
     protein, ligand = cdk8_files
     settings_path = tmp_path / "settings.yaml"
@@ -454,9 +439,6 @@ partial_charge:
 
 
 @pytest.mark.skipif(not HAS_NAGL, reason="needs NAGL")
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_custom_yaml_plan_radial_smoke_test(custom_yaml_radial, eg5_files, tmp_path):
     protein, ligand, cofactor = eg5_files
     settings_path = tmp_path / "settings.yaml"
