@@ -16,7 +16,7 @@ dependencies:
   - networkx
   - numpy
   - openff-interchange-base >=0.5.4  # adds pydantic 2.13 support
-  - openff-nagl-base >=0.3.3
+  - openff-nagl-base >=0.5.5
   - openff-nagl-models>=0.1.2
   - openff-toolkit-base >=0.16.2
   - openff-units >=0.4.0  # adds pydantic 2.13 support
