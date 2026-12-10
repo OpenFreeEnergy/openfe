@@ -196,7 +196,7 @@ class MultistateEquilFEAnalysis:
             self.n_bootstraps,
         )
         self._free_energy, self._free_energy_err = self.get_free_energy(
-            mbar, self.analyzer.kT, self.n_bootstraps, self.units
+            mbar, self.analyzer.kT, self.units
         )
         # Gather the overlap matrix
         self._overlap_matrix = mbar.compute_overlap()
@@ -214,7 +214,6 @@ class MultistateEquilFEAnalysis:
     def get_free_energy(
         mbar,
         kT: ommunit.Quantity,
-        bootstraps: int,
         return_units: Quantity,
     ) -> tuple[Quantity, Quantity]:
         """
@@ -226,9 +225,6 @@ class MultistateEquilFEAnalysis:
           Solved MBAR object used to estimate the free energy difference.
         kT : openmm.unit.Quantity
           Boltzmann constant times temperature of the phase, used to convert dimensionless MBAR results.
-        bootstraps : int
-          How many bootstrap samples will be computed. If 0, no bootstraps
-          will be computed and analytical errors will be returned.
         return_units : openff.units.Quantity
           The return units the results will be provided in.
 
@@ -239,11 +235,18 @@ class MultistateEquilFEAnalysis:
         dDG : openff.units.Quantity
           The MBAR bootstrap or analytical error estimate for the free energy difference.
 
+        Notes
+        -----
+        The uncertainty calculation depends on the number of bootstrap iterations set when creating the MBAR
+        object. If 0, no bootstraps will be computed and analytical errors will be returned.
+
         TODO
         ----
         * Add standard test against analyzer.get_free_energy()
         """
-        uncertainty_method = "bootstrap" if bootstraps > 0 else None
+        uncertainty_method = None
+        if hasattr(mbar, "n_bootstraps") and mbar.n_bootstraps > 0:
+            uncertainty_method = "bootstrap"
 
         r = mbar.compute_free_energy_differences(
             compute_uncertainty=True,
@@ -390,11 +393,11 @@ class MultistateEquilFEAnalysis:
         try:
             forward_mbar = self._build_mbar(forward_subsampled_u_ln, N_l, 0)
             forward_DG, forward_dDG = self.get_free_energy(
-                forward_mbar, self.analyzer.kT, 0, self.units
+                forward_mbar, self.analyzer.kT, self.units
             )
             reverse_mbar = self._build_mbar(reverse_subsampled_u_ln, N_l, 0)
             reverse_DG, reverse_dDG = self.get_free_energy(
-                reverse_mbar, self.analyzer.kT, 0, self.units
+                reverse_mbar, self.analyzer.kT, self.units
             )
         except ParameterError:
             wmsg = (
@@ -517,15 +520,13 @@ class MultistateEquilFEAnalysis:
         """
         Generate an overlap matrix across lambda states for the full data set.
 
-         Return
-         ------
-         overlap_matrix : dict[str, npt.NDArray]
-           A dictionary containing the following keys:
-             * ``scalar``: One minus the largest nontrivial eigenvalue
-             * ``eigenvalues``: The sorted (descending) eigenvalues of the
-               overlap matrix
-             * ``matrix``: Estimated overlap matrix of observing a sample from
-               state i in state j
+        Returns
+        -------
+        overlap_matrix : dict[str, npt.NDArray]
+            A dictionary containing the following keys:
+            * ``scalar``: One minus the largest nontrivial eigenvalue
+            * ``eigenvalues``: The sorted (descending) eigenvalues of the overlap matrix
+            * ``matrix``: Estimated overlap matrix of observing a sample from state i in state j
         """
         return self._overlap_matrix
 

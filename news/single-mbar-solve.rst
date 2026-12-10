@@ -1,6 +1,6 @@
 **Added:**
 
-* <news item>
+* A helper method ``MultistateEquilFEAnalysis.get_free_energy`` to extract the free energy difference and uncertainty from an MBAR object (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
 
 **Changed:**
 
@@ -12,7 +12,7 @@
 
 **Removed:**
 
-* Removed ``MultistateEquilFEAnalysis.get_equil_free_energy`` and ``MultistateEquilFEAnalysis.get_overlap_matrix`` (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
+* Removed ``MultistateEquilFEAnalysis.get_equil_free_energy`` (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
 
 **Fixed:**
 
