@@ -1,7 +1,9 @@
 name: Build and publish package
 
 on:
-  pull_request:
+  push:
+    branches:
+      - main
   release:
     # GitHub Releases only.
     types: [released]
