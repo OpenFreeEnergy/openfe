@@ -692,7 +692,7 @@ class PlainMDUnitMixin:
                 output_path = shared_basepath / output_settings.equil_nvt_structure
             else:
                 output_path = None
-            PlainMDUnitMixin._run_dynamics(  
+            PlainMDUnitMixin._run_dynamics(
                 simulation=simulation,
                 steps=equil_steps_nvt,
                 temperature=temperature,
