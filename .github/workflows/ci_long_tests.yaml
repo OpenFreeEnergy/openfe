@@ -1,19 +1,17 @@
 name: "CI"
 on:
-  pull_request:
-   # Skip CI if changed files only affect the following folders
-   # - docs: documentation changes don't need code validation
-   # See here for more details: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-excluding-paths
-    paths-ignore:
-      - "docs/**"
-      - "news/**"
-      - ".readthedocs.yaml"
-      - ".github/workflows/cpu-long-tests.yaml"
-      - ".github/workflows/gpu-integration-tests.yaml"
   push:
     branches:
       - main
+      - next/*
+      - feat/*
+  schedule:
+    # 4:00 UTC monday - friday
+    - cron: "0 4 * * 1-5"
   workflow_dispatch:
+  release:
+    types:
+      - published
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
@@ -34,11 +32,15 @@ jobs:
         openeye: ["no"]
         python-version:
           - "3.12"
+          - "3.13"
           - "3.14"
         include:
           - os: "ubuntu-latest"
             python-version: "3.13"
             openeye: "yes"
+          - os: "macos-latest"
+            python-version: "3.14"
+            openeye: "no"
 
     env:
       OE_LICENSE: ${{ github.workspace }}/oe_license.txt
@@ -63,6 +65,7 @@ jobs:
           cache-downloads-key: downloads-${{ steps.date.outputs.date }}
           create-args: >-
             python=${{ matrix.python-version }}
+            pydantic=${{ matrix.pydantic-version }}
           init-shell: bash
 
       - name: "Install OpenEye"
@@ -125,15 +128,20 @@ jobs:
           key: ${{ steps.restore-cache.outputs.cache-primary-key }}
 
       - name: Run Tests
-        run: pytest -n auto -v --cov=openfe --cov=openfecli --cov-report=xml --durations=10
+        env:
+          OFE_SLOW_TESTS: "true"
+          DUECREDIT_ENABLE: 'yes'
+        run: |
+          pytest -n auto -v --cov=openfe --cov=openfecli --cov-report=xml --durations=10
 
-      - name: codecov-pr
+      - name: codecov-merge
+        # we only want to upload a new report if it's an new commit being merged (not a scheduled run)
         if: ${{ github.repository == 'OpenFreeEnergy/openfe'
-                && github.event_name == 'pull_request' }}
+                && github.event_name != 'schedule'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           file: coverage.xml
           fail_ci_if_error: False
           verbose: True
-          flags: fast-tests
+          flags: slow-tests
