@@ -9,6 +9,20 @@ from openff.units import unit
 
 from openfe.protocols import openmm_md
 
+def _shared_dirs(dag_result, tmp_path):
+    """
+    Get the shared directories of the setup, equilibration and production
+    units, and the production unit result.
+    """
+    assert len(dag_result.protocol_unit_results) == 3
+    shared = {}
+    for name in ("Setup", "Equilibration", "Simulation"):
+        (pur,) = [pur for pur in dag_result.protocol_unit_results if name in pur.name]
+        shared[name] = tmp_path / f"shared_{pur.source_key}_attempt_0"
+        assert shared[name].is_dir()
+        if name == "Simulation":
+            production = pur
+    return shared["Setup"], shared["Equilibration"], shared["Simulation"], production
 
 @pytest.mark.integration
 @pytest.mark.parametrize("platform", ["CPU", "CUDA"])
@@ -47,33 +61,24 @@ def test_vacuum_sim(
 
     assert r.ok()
 
-    assert len(r.protocol_unit_results) == 2
+    setup_shared, equil_shared, unit_shared, pur = _shared_dirs(r, tmp_path)
 
-    pur = r.protocol_unit_results[1]
-    unit_shared = tmp_path / f"shared_{pur.source_key}_attempt_0"
-    assert unit_shared.exists()
-    assert pathlib.Path(unit_shared).is_dir()
-
-    # check the files
-    files = [
-        "equil_npt.pdb",
-        "minimized.pdb",
-        "simulation.xtc",
-        "simulation.log",
-        "checkpoint.xml",
-    ]
-    for file in files:
+    # check the files: equilibration writes the structures, production the
+    # trajectory, log and checkpoint
+    for file in ["equil_npt.pdb", "minimized.pdb"]:
+        assert (equil_shared / file).exists()
+    for file in ["simulation.xtc", "simulation.log", "checkpoint.xml"]:
         assert (unit_shared / file).exists()
 
     # NVT PDB should not exist
-    assert not (unit_shared / "equil_nvt.pdb").exists()
+    assert not (equil_shared / "equil_nvt.pdb").exists()
 
     # check that the output file paths are correct
-    assert pur.outputs["system_pdb"] == unit_shared / "system.pdb"
-    assert pur.outputs["minimized_pdb"] == unit_shared / "minimized.pdb"
+    assert pur.outputs["system_pdb"] == setup_shared / "system.pdb"
+    assert pur.outputs["minimized_pdb"] == equil_shared / "minimized.pdb"
     assert pur.outputs["nc"] == unit_shared / "simulation.xtc"
     assert pur.outputs["last_checkpoint"] == unit_shared / "checkpoint.xml"
-    assert pur.outputs["npt_equil_pdb"] == unit_shared / "equil_npt.pdb"
+    assert pur.outputs["npt_equil_pdb"] == equil_shared / "equil_npt.pdb"
     assert pur.outputs["nvt_equil_pdb"] is None
 
     # Check that the residue name is correct
@@ -118,29 +123,19 @@ def test_complex_solvent_sim_gpu(
 
     assert r.ok()
 
-    assert len(r.protocol_unit_results) == 2
+    setup_shared, equil_shared, unit_shared, pur = _shared_dirs(r, tmp_path)
 
-    pur = r.protocol_unit_results[1]
-    unit_shared = tmp_path / f"shared_{pur.source_key}_attempt_0"
-    assert unit_shared.exists()
-    assert pathlib.Path(unit_shared).is_dir()
-
-    # check the files
-    files = [
-        "checkpoint.xml",
-        "equil_nvt.pdb",
-        "equil_npt.pdb",
-        "minimized.pdb",
-        "simulation.xtc",
-        "simulation.log",
-    ]
-    for file in files:
+    # check the files: equilibration writes the structures, production the
+    # trajectory, log and checkpoint
+    for file in ["equil_nvt.pdb", "equil_npt.pdb", "minimized.pdb"]:
+        assert (equil_shared / file).exists()
+    for file in ["checkpoint.xml", "simulation.xtc", "simulation.log"]:
         assert (unit_shared / file).exists()
 
     # check that the output file paths are correct
-    assert pur.outputs["system_pdb"] == unit_shared / "system.pdb"
-    assert pur.outputs["minimized_pdb"] == unit_shared / "minimized.pdb"
+    assert pur.outputs["system_pdb"] == setup_shared / "system.pdb"
+    assert pur.outputs["minimized_pdb"] == equil_shared / "minimized.pdb"
     assert pur.outputs["nc"] == unit_shared / "simulation.xtc"
     assert pur.outputs["last_checkpoint"] == unit_shared / "checkpoint.xml"
-    assert pur.outputs["nvt_equil_pdb"] == unit_shared / "equil_nvt.pdb"
-    assert pur.outputs["npt_equil_pdb"] == unit_shared / "equil_npt.pdb"
+    assert pur.outputs["nvt_equil_pdb"] == equil_shared / "equil_nvt.pdb"
+    assert pur.outputs["npt_equil_pdb"] == equil_shared / "equil_npt.pdb"
