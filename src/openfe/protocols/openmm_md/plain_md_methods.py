@@ -521,15 +521,15 @@ class PlainMDUnitMixin:
             if verbose and stage.start_temperature is not None:
                 logger.info(f"{stage.name}: {steps} steps at {chunk_temperature:.2f}")
             PlainMDUnitMixin._run_dynamics(
-                simulation = simulation,
-                steps = steps,
-                temperature = chunk_temperature,
-                barostat_frequency = barostat_frequency if stage.barostat else 0 * unit.timestep,
-                output_settings = output_settings,
-                verbose = verbose,
-                output_path = output_path if i == len(chunks) - 1 else None,
-                reinitialize_velocities = (
-                        i == 0 and stage.reinitialize_velocities and progress.steps_completed == 0
+                simulation=simulation,
+                steps=steps,
+                temperature=chunk_temperature,
+                barostat_frequency=barostat_frequency if stage.barostat else 0 * unit.timestep,
+                output_settings=output_settings,
+                verbose=verbose,
+                output_path=output_path if i == len(chunks) - 1 else None,
+                reinitialize_velocities=(
+                    i == 0 and stage.reinitialize_velocities and progress.steps_completed == 0
                 ),
             )
 
@@ -867,11 +867,9 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
         instead of Components as keys, and lists of ints instead of arrays.
         Later units select atoms from it, e.g. to restrain them.
         """
-        labels = {component: label for label, component in
-                  chemical_system.components.items()}
+        labels = {component: label for label, component in chemical_system.components.items()}
         return {
-            labels[component]: [int(r) for r in resids] for component, resids
-            in comp_resids.items()
+            labels[component]: [int(r) for r in resids] for component, resids in comp_resids.items()
         }
 
     @staticmethod
@@ -1147,8 +1145,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             if isinstance(component, SmallMoleculeComponent):
                 restrained_residues += residue_idxs
             elif isinstance(component, ProteinComponent):
-                restrained_residues += [r for r in residue_idxs if
-                                        n_heavy_atoms(r) > 1]
+                restrained_residues += [r for r in residue_idxs if n_heavy_atoms(r) > 1]
         return get_residue_heavy_atom_idxs(
             topology=state_input.topology,
             residue_idxs=restrained_residues,
@@ -1264,7 +1261,6 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             velocities_drawn = velocities_drawn or steps > 0
         return stages
 
-
     def _equilibrate_state(
         self,
         *,
@@ -1297,7 +1293,9 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             raise TypeError(f"Unexpected equilibration arguments: {', '.join(state_kwargs)}")
 
         if equil_steps_nvt is None or equil_steps_npt is None or component_residues is None:
-            raise TypeError("equil_steps_nvt, equil_steps_npt and component_residues must be provided")
+            raise TypeError(
+                "equil_steps_nvt, equil_steps_npt and component_residues must be provided"
+            )
         self._prepare(verbose, scratch_dir, output_dir)
 
         protocol_settings: PlainMDProtocolSettings = self._inputs["protocol"].settings

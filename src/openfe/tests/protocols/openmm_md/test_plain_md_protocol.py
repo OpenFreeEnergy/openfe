@@ -275,7 +275,7 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
     )
     assert prod_results["nc"].exists()
     messages = [r.message for r in caplog.records]
-    k_unit = unit.kilocalorie_per_mole / unit.angstrom ** 2
+    k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
     assert "Minimizing systems" in messages
     assert f"Minimization positional restraints: {5 * k_unit} (scale=1)" in messages
     # NVT heats from 50 K in 10 chunks of 25 steps
@@ -747,7 +747,11 @@ class TestRestrainedEquilibration:
 
     @staticmethod
     def _run_equilibration(
-        equil_unit, equilibration_input, path, component_residues, minimization_spring_constant=None,
+        equil_unit,
+        equilibration_input,
+        path,
+        component_residues,
+        minimization_spring_constant=None,
     ):
         """
         Run PlainMD equilibration with a restrained schedule, restraining the

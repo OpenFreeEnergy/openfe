@@ -222,6 +222,7 @@ def get_positional_restraint_scale(
         return 0.0
     return float(spring_constant.m_as(max_spring_constant.units) / max_spring_constant.m)
 
+
 def get_temperature_chunks(
     *,
     progress: StageProgress,
