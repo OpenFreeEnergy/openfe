@@ -334,6 +334,364 @@ class PlainMDUnitMixin:
         self.scratch_basepath = _set_optional_path(scratch_basepath)
         self.shared_basepath = _set_optional_path(shared_basepath)
 
+    @staticmethod
+    def _verify_execution_environment(
+        setup_outputs: dict[str, Any],
+    ) -> None:
+        """
+        Check that the Python environment hasn't changed based on the
+        relevant Python library versions stored in the setup outputs.
+        """
+        try:
+            if (
+                (gufe.__version__ != setup_outputs["gufe_version"])
+                or (openfe.__version__ != setup_outputs["openfe_version"])
+                or (openmm.__version__ != setup_outputs["openmm_version"])
+            ):
+                errmsg = "Python environment has changed, cannot continue Protocol execution."
+                raise ProtocolUnitExecutionError(errmsg)
+        except KeyError:
+            errmsg = "Missing environment information from setup outputs."
+            raise ProtocolUnitExecutionError(errmsg)
+
+    @staticmethod
+    def _save_pdb_subset(
+        simulation: openmm.app.Simulation,
+        output_settings: MDOutputSettings,
+        file_name: pathlib.Path,
+    ):
+        # get the positions
+        positions = to_openmm(
+            from_openmm(
+                simulation.context.getState(
+                    getPositions=True, enforcePeriodicBox=False
+                ).getPositions()
+            )
+        )
+        # get the subset from the output settings
+        mdtraj_top = mdtraj.Topology.from_openmm(simulation.topology)
+        selection_indices = mdtraj_top.select(output_settings.output_indices)
+        traj = mdtraj.Trajectory(
+            positions[selection_indices, :],
+            mdtraj_top.subset(selection_indices),
+        )
+        traj.save_pdb(file_name)
+
+    @staticmethod
+    def _run_dynamics(
+        simulation: openmm.app.Simulation,
+        steps: int,
+        temperature: KelvinQuantity,
+        barostat_frequency: Quantity,
+        output_settings: MDOutputSettings,
+        verbose: bool = True,
+        output_path: None | pathlib.Path = None,
+        reinitialize_velocities: bool = True,
+    ):
+        """
+        Worker method to set the temperature, barostat and run dynamics and save final structure output.
+        """
+        # only set the velocities to temperature if we are not restarting this section
+        if reinitialize_velocities:
+            # set the velocities to temperature
+            simulation.context.setVelocitiesToTemperature(to_openmm(temperature))
+
+        # Setup the barostat
+        for x in simulation.context.getSystem().getForces():
+            if isinstance(x, (MonteCarloBarostat, MonteCarloMembraneBarostat)):
+                x.setFrequency(barostat_frequency.m)
+
+        # run the simulation
+        t0 = time.time()
+        simulation.step(steps)
+        t1 = time.time()
+        if verbose:
+            logger.info(f"Completed dynamics in {t1 - t0} seconds")
+
+        # save the final frame if a file path is passed
+        if output_path is not None:
+            PlainMDUnitMixin._save_pdb_subset(
+                simulation,
+                output_settings,
+                output_path,
+            )
+
+    @staticmethod
+    def _get_remaining_steps(
+        current_step_count: int,
+        equil_steps_nvt: int,
+        equil_steps_npt: int,
+        prod_steps: int,
+    ) -> tuple[int, int, int, bool]:
+        """
+        Work out the remaining steps for each phase of the simulation based on the current step count,
+        and determine if production has already started.
+
+        Returns
+        -------
+        equil_steps_nvt : int
+            The number of nvt steps left to run
+        equil_steps_npt : int
+            The number of npt steps left to run
+        prod_steps : int
+            The number of production steps left to run
+        production_started : bool
+            Whether the production phase has already started or not
+        """
+        nvt_end = equil_steps_nvt
+        npt_end = equil_steps_nvt + equil_steps_npt
+        prod_end = equil_steps_nvt + equil_steps_npt + prod_steps
+
+        if npt_end < current_step_count <= prod_end:
+            # In the production phase
+            return 0, 0, prod_end - current_step_count, True
+
+        elif nvt_end < current_step_count <= npt_end:
+            # In the NPT equilibration phase
+            return 0, npt_end - current_step_count, prod_steps, False
+
+        else:
+            # In the NVT equilibration phase
+            return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
+
+    @staticmethod
+    def _check_restart(output_settings: MDOutputSettings, shared_path: pathlib.Path):
+        """
+        Check if we are doing a restart.
+
+        Parameters
+        ----------
+        output_settings : MDOutputSettings
+          The simulation output settings
+        shared_path : pathlib.Path
+          The shared directory where we should be looking for existing files.
+
+        Notes
+        -----
+        For now this just checks if the checkpoint state file is present in the
+        shared directory but in the future this may expand depending on
+        how warehouse works.
+        """
+        checkpoint = shared_path / output_settings.checkpoint_storage_filename
+
+        return checkpoint.is_file()
+
+    @staticmethod
+    def _run_MD(
+        simulation: openmm.app.Simulation,
+        positions: omm_unit.Quantity,
+        simulation_settings: MDSimulationSettings,
+        output_settings: MDOutputSettings,
+        temperature: KelvinQuantity,
+        barostat_frequency: Quantity,
+        timestep: FemtosecondQuantity,
+        equil_steps_nvt: int | None,
+        equil_steps_npt: int,
+        prod_steps: int,
+        verbose: bool = True,
+        shared_basepath: pathlib.Path | None = None,
+        restart: bool = False,
+    ) -> None:
+        """
+        Energy minimization, Equilibration and Production MD to be reused
+        in multiple protocols
+
+        Parameters
+        ----------
+        simulation : openmm.app.Simulation
+          An OpenMM simulation to simulate.
+        positions : openmm.unit.Quantity
+          Initial positions for the system.
+        simulation_settings : SimulationSettingsMD
+          Settings for MD simulation
+        output_settings: OutputSettingsMD
+          Settings for output of MD simulation
+        temperature: KelvinQuantity
+          temperature setting
+        barostat_frequency: openff.units.Quantity
+          Frequency for the barostat
+        timestep: FemtosecondQuantity
+          Simulation integration timestep
+        equil_steps_nvt: Optional[int]
+          number of steps for NVT equilibration
+          if None, no NVT equilibration will be performed
+        equil_steps_npt: int
+          number of steps for NPT equilibration
+        prod_steps: int
+          number of steps for the production run
+        verbose: bool
+          Verbose output of the simulation progress. Output is provided via
+          INFO level logging.
+        shared_basepath : Pathlike, optional
+          Where to run the calculation, defaults to current working directory
+        restart: bool, optional, default=False
+          Whether we are restarting from a previous simulation or not, the checkpoint file should be
+          present in the shared directories.
+
+        """
+        if shared_basepath is None:
+            shared_basepath = pathlib.Path(".")
+
+        # get the checkpointing interval for states and positions
+        checkpoint_interval = settings_validation.get_simsteps(
+            sim_length=output_settings.checkpoint_interval,
+            timestep=timestep,
+            mc_steps=1,
+        )
+
+        # as nvt steps can be None set to 0 in this case
+        equil_steps_nvt = equil_steps_nvt or 0
+
+        # track if production has already been started
+        production_started = False
+        # track if we need to reinitialize velocities for a phase
+        # on a fresh run, reinitialize velocities for the first phase.
+        # on a restart, preserve the checkpoint velocities for the phase being restarted.
+        reinitialize_velocities = not restart
+        # if restarting skip setup and minimization as they should be completed by the time the checkpoint reporter is used
+        if restart:
+            if verbose:
+                logger.info("Restarting simulation from checkpoint state")
+            simulation.loadState(str(shared_basepath / output_settings.checkpoint_storage_filename))
+
+            # workout the number of steps to run in each phase based on the current simulation step count
+            current_step_count = simulation.context.getStepCount()
+            equil_steps_nvt, equil_steps_npt, prod_steps, production_started = (
+                PlainMDUnitMixin._get_remaining_steps(
+                    current_step_count=current_step_count,
+                    equil_steps_nvt=equil_steps_nvt,
+                    equil_steps_npt=equil_steps_npt,
+                    prod_steps=prod_steps,
+                )
+            )
+
+        else:
+            # this is the non restart case and requires minimization before moving on
+            simulation.context.setPositions(positions)
+            # minimize
+            if verbose:
+                logger.info("Minimizing systems")
+
+            simulation.minimizeEnergy(maxIterations=simulation_settings.minimization_steps)
+
+            if output_settings.minimized_structure:
+                PlainMDUnitMixin._save_pdb_subset(
+                    simulation,
+                    output_settings,
+                    shared_basepath / output_settings.minimized_structure,
+                )
+
+        # add the checkpoint reporter so we can recover during the equilibration / production phases
+        if output_settings.checkpoint_storage_filename:
+            simulation.reporters.append(
+                openmm.app.CheckpointReporter(
+                    file=str(shared_basepath / output_settings.checkpoint_storage_filename),
+                    reportInterval=checkpoint_interval,
+                    writeState=True,  # writes portable XML via simulation.saveState()
+                )
+            )
+
+        # equilibrate
+        # NVT equilibration
+        if equil_steps_nvt > 0:
+            if verbose:
+                logger.info(f"Running NVT equilibration for {equil_steps_nvt} steps")
+            # setup the output path if we have one for the nvt equilibration
+            if output_settings.equil_nvt_structure is not None:
+                output_path = shared_basepath / output_settings.equil_nvt_structure
+            else:
+                output_path = None
+            PlainMDUnitMixin._run_dynamics(
+                simulation=simulation,
+                steps=equil_steps_nvt,
+                temperature=temperature,
+                barostat_frequency=0 * unit.timestep,  # turn off the barostat for this stage
+                output_settings=output_settings,
+                verbose=verbose,
+                output_path=output_path,
+                reinitialize_velocities=reinitialize_velocities,
+            )
+            # if we have run this stage we then need to reinitialize velocities in the next stages
+            reinitialize_velocities = True
+
+        # NPT equilibration
+        if equil_steps_npt > 0:
+            if verbose:
+                logger.info(f"Running NPT equilibration for {equil_steps_npt} steps")
+            # setup the output path if we have one for the npt equilibration
+            if output_settings.equil_npt_structure is not None:
+                output_path = shared_basepath / output_settings.equil_npt_structure
+            else:
+                output_path = None
+
+            PlainMDUnitMixin._run_dynamics(
+                simulation=simulation,
+                steps=equil_steps_npt,
+                temperature=temperature,
+                barostat_frequency=barostat_frequency,
+                output_settings=output_settings,
+                verbose=verbose,
+                output_path=output_path,
+                reinitialize_velocities=reinitialize_velocities,
+            )
+            # the production stage can use these same velocities
+            reinitialize_velocities = False
+
+        # production
+        if verbose:
+            logger.info(f"Running production phase for {prod_steps} steps")
+
+        # Setup the reporters
+        write_interval = settings_validation.divmod_time_and_check(
+            output_settings.trajectory_write_interval,
+            timestep,
+            "trajectory_write_interval",
+            "timestep",
+        )
+
+        if output_settings.production_trajectory_filename:
+            # Get the sub selection of the system to save coords for
+            selection_indices = mdtraj.Topology.from_openmm(simulation.topology).select(
+                output_settings.output_indices
+            )
+            xtc_reporter = XTCReporter(
+                file=str(shared_basepath / output_settings.production_trajectory_filename),
+                reportInterval=write_interval,
+                atomSubset=selection_indices,
+                # append to the trajectory if restarting and we have run the production stage before
+                append=production_started,
+            )
+            simulation.reporters.append(xtc_reporter)
+
+        if output_settings.log_output:
+            simulation.reporters.append(
+                openmm.app.StateDataReporter(
+                    str(shared_basepath / output_settings.log_output),
+                    checkpoint_interval,
+                    step=True,
+                    time=True,
+                    potentialEnergy=True,
+                    kineticEnergy=True,
+                    totalEnergy=True,
+                    temperature=True,
+                    volume=True,
+                    density=True,
+                    speed=True,
+                    append=production_started,
+                )
+            )
+
+        PlainMDUnitMixin._run_dynamics(
+            simulation=simulation,
+            steps=prod_steps,
+            temperature=temperature,
+            barostat_frequency=barostat_frequency,
+            output_settings=output_settings,
+            verbose=verbose,
+            output_path=None,  # the trajectory is saved for the production run so don't save again
+            reinitialize_velocities=reinitialize_velocities,
+        )
+
 
 class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
     """
@@ -581,364 +939,6 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
     """
     Protocol unit for plain MD simulation equilibration and production runs (NonTransformation).
     """
-
-    @staticmethod
-    def _check_restart(output_settings: MDOutputSettings, shared_path: pathlib.Path):
-        """
-        Check if we are doing a restart.
-
-        Parameters
-        ----------
-        output_settings : MDOutputSettings
-          The simulation output settings
-        shared_path : pathlib.Path
-          The shared directory where we should be looking for existing files.
-
-        Notes
-        -----
-        For now this just checks if the checkpoint state file is present in the
-        shared directory but in the future this may expand depending on
-        how warehouse works.
-        """
-        checkpoint = shared_path / output_settings.checkpoint_storage_filename
-
-        return checkpoint.is_file()
-
-    @staticmethod
-    def _verify_execution_environment(
-        setup_outputs: dict[str, Any],
-    ) -> None:
-        """
-        Check that the Python environment hasn't changed based on the
-        relevant Python library versions stored in the setup outputs.
-        """
-        try:
-            if (
-                (gufe.__version__ != setup_outputs["gufe_version"])
-                or (openfe.__version__ != setup_outputs["openfe_version"])
-                or (openmm.__version__ != setup_outputs["openmm_version"])
-            ):
-                errmsg = "Python environment has changed, cannot continue Protocol execution."
-                raise ProtocolUnitExecutionError(errmsg)
-        except KeyError:
-            errmsg = "Missing environment information from setup outputs."
-            raise ProtocolUnitExecutionError(errmsg)
-
-    @staticmethod
-    def _save_pdb_subset(
-        simulation: openmm.app.Simulation,
-        output_settings: MDOutputSettings,
-        file_name: pathlib.Path,
-    ):
-        # get the positions
-        positions = to_openmm(
-            from_openmm(
-                simulation.context.getState(
-                    getPositions=True, enforcePeriodicBox=False
-                ).getPositions()
-            )
-        )
-        # get the subset from the output settings
-        mdtraj_top = mdtraj.Topology.from_openmm(simulation.topology)
-        selection_indices = mdtraj_top.select(output_settings.output_indices)
-        traj = mdtraj.Trajectory(
-            positions[selection_indices, :],
-            mdtraj_top.subset(selection_indices),
-        )
-        traj.save_pdb(file_name)
-
-    @staticmethod
-    def _run_dynamics(
-        simulation: openmm.app.Simulation,
-        steps: int,
-        temperature: KelvinQuantity,
-        barostat_frequency: Quantity,
-        output_settings: MDOutputSettings,
-        verbose: bool = True,
-        output_path: None | pathlib.Path = None,
-        reinitialize_velocities: bool = True,
-    ):
-        """
-        Worker method to set the temperature, barostat and run dynamics and save final structure output.
-        """
-        # only set the velocities to temperature if we are not restarting this section
-        if reinitialize_velocities:
-            # set the velocities to temperature
-            simulation.context.setVelocitiesToTemperature(to_openmm(temperature))
-
-        # Setup the barostat
-        for x in simulation.context.getSystem().getForces():
-            if isinstance(x, (MonteCarloBarostat, MonteCarloMembraneBarostat)):
-                x.setFrequency(barostat_frequency.m)
-
-        # run the simulation
-        t0 = time.time()
-        simulation.step(steps)
-        t1 = time.time()
-        if verbose:
-            logger.info(f"Completed dynamics in {t1 - t0} seconds")
-
-        # save the final frame if a file path is passed
-        if output_path is not None:
-            PlainMDSimulationUnit._save_pdb_subset(
-                simulation,
-                output_settings,
-                output_path,
-            )
-
-    @staticmethod
-    def _get_remaining_steps(
-        current_step_count: int,
-        equil_steps_nvt: int,
-        equil_steps_npt: int,
-        prod_steps: int,
-    ) -> tuple[int, int, int, bool]:
-        """
-        Work out the remaining steps for each phase of the simulation based on the current step count,
-        and determine if production has already started.
-
-        Returns
-        -------
-        equil_steps_nvt : int
-            The number of nvt steps left to run
-        equil_steps_npt : int
-            The number of npt steps left to run
-        prod_steps : int
-            The number of production steps left to run
-        production_started : bool
-            Whether the production phase has already started or not
-        """
-        nvt_end = equil_steps_nvt
-        npt_end = equil_steps_nvt + equil_steps_npt
-        prod_end = equil_steps_nvt + equil_steps_npt + prod_steps
-
-        if npt_end < current_step_count <= prod_end:
-            # In the production phase
-            return 0, 0, prod_end - current_step_count, True
-
-        elif nvt_end < current_step_count <= npt_end:
-            # In the NPT equilibration phase
-            return 0, npt_end - current_step_count, prod_steps, False
-
-        else:
-            # In the NVT equilibration phase
-            return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
-
-    @staticmethod
-    def _run_MD(
-        simulation: openmm.app.Simulation,
-        positions: omm_unit.Quantity,
-        simulation_settings: MDSimulationSettings,
-        output_settings: MDOutputSettings,
-        temperature: KelvinQuantity,
-        barostat_frequency: Quantity,
-        timestep: FemtosecondQuantity,
-        equil_steps_nvt: int | None,
-        equil_steps_npt: int,
-        prod_steps: int,
-        verbose: bool = True,
-        shared_basepath: pathlib.Path | None = None,
-        restart: bool = False,
-    ) -> None:
-        """
-        Energy minimization, Equilibration and Production MD to be reused
-        in multiple protocols
-
-        Parameters
-        ----------
-        simulation : openmm.app.Simulation
-          An OpenMM simulation to simulate.
-        positions : openmm.unit.Quantity
-          Initial positions for the system.
-        simulation_settings : SimulationSettingsMD
-          Settings for MD simulation
-        output_settings: OutputSettingsMD
-          Settings for output of MD simulation
-        temperature: KelvinQuantity
-          temperature setting
-        barostat_frequency: openff.units.Quantity
-          Frequency for the barostat
-        timestep: FemtosecondQuantity
-          Simulation integration timestep
-        equil_steps_nvt: Optional[int]
-          number of steps for NVT equilibration
-          if None, no NVT equilibration will be performed
-        equil_steps_npt: int
-          number of steps for NPT equilibration
-        prod_steps: int
-          number of steps for the production run
-        verbose: bool
-          Verbose output of the simulation progress. Output is provided via
-          INFO level logging.
-        shared_basepath : Pathlike, optional
-          Where to run the calculation, defaults to current working directory
-        restart: bool, optional, default=False
-          Whether we are restarting from a previous simulation or not, the checkpoint file should be
-          present in the shared directories.
-
-        """
-        if shared_basepath is None:
-            shared_basepath = pathlib.Path(".")
-
-        # get the checkpointing interval for states and positions
-        checkpoint_interval = settings_validation.get_simsteps(
-            sim_length=output_settings.checkpoint_interval,
-            timestep=timestep,
-            mc_steps=1,
-        )
-
-        # as nvt steps can be None set to 0 in this case
-        equil_steps_nvt = equil_steps_nvt or 0
-
-        # track if production has already been started
-        production_started = False
-        # track if we need to reinitialize velocities for a phase
-        # on a fresh run, reinitialize velocities for the first phase.
-        # on a restart, preserve the checkpoint velocities for the phase being restarted.
-        reinitialize_velocities = not restart
-        # if restarting skip setup and minimization as they should be completed by the time the checkpoint reporter is used
-        if restart:
-            if verbose:
-                logger.info("Restarting simulation from checkpoint state")
-            simulation.loadState(str(shared_basepath / output_settings.checkpoint_storage_filename))
-
-            # workout the number of steps to run in each phase based on the current simulation step count
-            current_step_count = simulation.context.getStepCount()
-            equil_steps_nvt, equil_steps_npt, prod_steps, production_started = (
-                PlainMDSimulationUnit._get_remaining_steps(
-                    current_step_count=current_step_count,
-                    equil_steps_nvt=equil_steps_nvt,
-                    equil_steps_npt=equil_steps_npt,
-                    prod_steps=prod_steps,
-                )
-            )
-
-        else:
-            # this is the non restart case and requires minimization before moving on
-            simulation.context.setPositions(positions)
-            # minimize
-            if verbose:
-                logger.info("Minimizing systems")
-
-            simulation.minimizeEnergy(maxIterations=simulation_settings.minimization_steps)
-
-            if output_settings.minimized_structure:
-                PlainMDSimulationUnit._save_pdb_subset(
-                    simulation,
-                    output_settings,
-                    shared_basepath / output_settings.minimized_structure,
-                )
-
-        # add the checkpoint reporter so we can recover during the equilibration / production phases
-        if output_settings.checkpoint_storage_filename:
-            simulation.reporters.append(
-                openmm.app.CheckpointReporter(
-                    file=str(shared_basepath / output_settings.checkpoint_storage_filename),
-                    reportInterval=checkpoint_interval,
-                    writeState=True,  # writes portable XML via simulation.saveState()
-                )
-            )
-
-        # equilibrate
-        # NVT equilibration
-        if equil_steps_nvt > 0:
-            if verbose:
-                logger.info(f"Running NVT equilibration for {equil_steps_nvt} steps")
-            # setup the output path if we have one for the nvt equilibration
-            if output_settings.equil_nvt_structure is not None:
-                output_path = shared_basepath / output_settings.equil_nvt_structure
-            else:
-                output_path = None
-            PlainMDSimulationUnit._run_dynamics(
-                simulation=simulation,
-                steps=equil_steps_nvt,
-                temperature=temperature,
-                barostat_frequency=0 * unit.timestep,  # turn off the barostat for this stage
-                output_settings=output_settings,
-                verbose=verbose,
-                output_path=output_path,
-                reinitialize_velocities=reinitialize_velocities,
-            )
-            # if we have run this stage we then need to reinitialize velocities in the next stages
-            reinitialize_velocities = True
-
-        # NPT equilibration
-        if equil_steps_npt > 0:
-            if verbose:
-                logger.info(f"Running NPT equilibration for {equil_steps_npt} steps")
-            # setup the output path if we have one for the npt equilibration
-            if output_settings.equil_npt_structure is not None:
-                output_path = shared_basepath / output_settings.equil_npt_structure
-            else:
-                output_path = None
-
-            PlainMDSimulationUnit._run_dynamics(
-                simulation=simulation,
-                steps=equil_steps_npt,
-                temperature=temperature,
-                barostat_frequency=barostat_frequency,
-                output_settings=output_settings,
-                verbose=verbose,
-                output_path=output_path,
-                reinitialize_velocities=reinitialize_velocities,
-            )
-            # the production stage can use these same velocities
-            reinitialize_velocities = False
-
-        # production
-        if verbose:
-            logger.info(f"Running production phase for {prod_steps} steps")
-
-        # Setup the reporters
-        write_interval = settings_validation.divmod_time_and_check(
-            output_settings.trajectory_write_interval,
-            timestep,
-            "trajectory_write_interval",
-            "timestep",
-        )
-
-        if output_settings.production_trajectory_filename:
-            # Get the sub selection of the system to save coords for
-            selection_indices = mdtraj.Topology.from_openmm(simulation.topology).select(
-                output_settings.output_indices
-            )
-            xtc_reporter = XTCReporter(
-                file=str(shared_basepath / output_settings.production_trajectory_filename),
-                reportInterval=write_interval,
-                atomSubset=selection_indices,
-                # append to the trajectory if restarting and we have run the production stage before
-                append=production_started,
-            )
-            simulation.reporters.append(xtc_reporter)
-
-        if output_settings.log_output:
-            simulation.reporters.append(
-                openmm.app.StateDataReporter(
-                    str(shared_basepath / output_settings.log_output),
-                    checkpoint_interval,
-                    step=True,
-                    time=True,
-                    potentialEnergy=True,
-                    kineticEnergy=True,
-                    totalEnergy=True,
-                    temperature=True,
-                    volume=True,
-                    density=True,
-                    speed=True,
-                    append=production_started,
-                )
-            )
-
-        PlainMDSimulationUnit._run_dynamics(
-            simulation=simulation,
-            steps=prod_steps,
-            temperature=temperature,
-            barostat_frequency=barostat_frequency,
-            output_settings=output_settings,
-            verbose=verbose,
-            output_path=None,  # the trajectory is saved for the production run so don't save again
-            reinitialize_velocities=reinitialize_velocities,
-        )
 
     def run(
         self,
