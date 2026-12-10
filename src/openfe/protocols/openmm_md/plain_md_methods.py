@@ -344,9 +344,9 @@ class PlainMDUnitMixin:
         """
         try:
             if (
-                    (gufe.__version__ != setup_outputs["gufe_version"])
-                    or (openfe.__version__ != setup_outputs["openfe_version"])
-                    or (openmm.__version__ != setup_outputs["openmm_version"])
+                (gufe.__version__ != setup_outputs["gufe_version"])
+                or (openfe.__version__ != setup_outputs["openfe_version"])
+                or (openmm.__version__ != setup_outputs["openmm_version"])
             ):
                 errmsg = "Python environment has changed, cannot continue Protocol execution."
                 raise ProtocolUnitExecutionError(errmsg)
@@ -356,9 +356,9 @@ class PlainMDUnitMixin:
 
     @staticmethod
     def _save_pdb_subset(
-            simulation: openmm.app.Simulation,
-            output_settings: MDOutputSettings,
-            file_name: pathlib.Path,
+        simulation: openmm.app.Simulation,
+        output_settings: MDOutputSettings,
+        file_name: pathlib.Path,
     ):
         # get the positions
         positions = to_openmm(
@@ -379,14 +379,14 @@ class PlainMDUnitMixin:
 
     @staticmethod
     def _run_dynamics(
-            simulation: openmm.app.Simulation,
-            steps: int,
-            temperature: KelvinQuantity,
-            barostat_frequency: Quantity,
-            output_settings: MDOutputSettings,
-            verbose: bool = True,
-            output_path: None | pathlib.Path = None,
-            reinitialize_velocities: bool = True,
+        simulation: openmm.app.Simulation,
+        steps: int,
+        temperature: KelvinQuantity,
+        barostat_frequency: Quantity,
+        output_settings: MDOutputSettings,
+        verbose: bool = True,
+        output_path: None | pathlib.Path = None,
+        reinitialize_velocities: bool = True,
     ):
         """
         Worker method to set the temperature, barostat and run dynamics and save final structure output.
@@ -394,8 +394,7 @@ class PlainMDUnitMixin:
         # only set the velocities to temperature if we are not restarting this section
         if reinitialize_velocities:
             # set the velocities to temperature
-            simulation.context.setVelocitiesToTemperature(
-                to_openmm(temperature))
+            simulation.context.setVelocitiesToTemperature(to_openmm(temperature))
 
         # Setup the barostat
         for x in simulation.context.getSystem().getForces():
@@ -419,10 +418,10 @@ class PlainMDUnitMixin:
 
     @staticmethod
     def _get_remaining_steps(
-            current_step_count: int,
-            equil_steps_nvt: int,
-            equil_steps_npt: int,
-            prod_steps: int,
+        current_step_count: int,
+        equil_steps_nvt: int,
+        equil_steps_npt: int,
+        prod_steps: int,
     ) -> tuple[int, int, int, bool]:
         """
         Work out the remaining steps for each phase of the simulation based on the current step count,
@@ -553,8 +552,7 @@ class PlainMDUnitMixin:
         if restart:
             if verbose:
                 logger.info("Restarting simulation from checkpoint state")
-            simulation.loadState(
-                str(shared_basepath / output_settings.checkpoint_storage_filename))
+            simulation.loadState(str(shared_basepath / output_settings.checkpoint_storage_filename))
 
             # workout the number of steps to run in each phase based on the current simulation step count
             current_step_count = simulation.context.getStepCount()
@@ -574,8 +572,7 @@ class PlainMDUnitMixin:
             if verbose:
                 logger.info("Minimizing systems")
 
-            simulation.minimizeEnergy(
-                maxIterations=simulation_settings.minimization_steps)
+            simulation.minimizeEnergy(maxIterations=simulation_settings.minimization_steps)
 
             if output_settings.minimized_structure:
                 PlainMDUnitMixin._save_pdb_subset(
@@ -588,8 +585,7 @@ class PlainMDUnitMixin:
         if output_settings.checkpoint_storage_filename:
             simulation.reporters.append(
                 openmm.app.CheckpointReporter(
-                    file=str(
-                        shared_basepath / output_settings.checkpoint_storage_filename),
+                    file=str(shared_basepath / output_settings.checkpoint_storage_filename),
                     reportInterval=checkpoint_interval,
                     writeState=True,
                     # writes portable XML via simulation.saveState()
@@ -600,8 +596,7 @@ class PlainMDUnitMixin:
         # NVT equilibration
         if equil_steps_nvt > 0:
             if verbose:
-                logger.info(
-                    f"Running NVT equilibration for {equil_steps_nvt} steps")
+                logger.info(f"Running NVT equilibration for {equil_steps_nvt} steps")
             # setup the output path if we have one for the nvt equilibration
             if output_settings.equil_nvt_structure is not None:
                 output_path = shared_basepath / output_settings.equil_nvt_structure
@@ -624,8 +619,7 @@ class PlainMDUnitMixin:
         # NPT equilibration
         if equil_steps_npt > 0:
             if verbose:
-                logger.info(
-                    f"Running NPT equilibration for {equil_steps_npt} steps")
+                logger.info(f"Running NPT equilibration for {equil_steps_npt} steps")
             # setup the output path if we have one for the npt equilibration
             if output_settings.equil_npt_structure is not None:
                 output_path = shared_basepath / output_settings.equil_npt_structure
@@ -659,13 +653,11 @@ class PlainMDUnitMixin:
 
         if output_settings.production_trajectory_filename:
             # Get the sub selection of the system to save coords for
-            selection_indices = mdtraj.Topology.from_openmm(
-                simulation.topology).select(
+            selection_indices = mdtraj.Topology.from_openmm(simulation.topology).select(
                 output_settings.output_indices
             )
             xtc_reporter = XTCReporter(
-                file=str(
-                    shared_basepath / output_settings.production_trajectory_filename),
+                file=str(shared_basepath / output_settings.production_trajectory_filename),
                 reportInterval=write_interval,
                 atomSubset=selection_indices,
                 # append to the trajectory if restarting and we have run the production stage before
