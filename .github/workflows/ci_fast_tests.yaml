@@ -8,8 +8,6 @@ on:
       - "docs/**"
       - "news/**"
       - ".readthedocs.yaml"
-      - ".github/workflows/cpu-long-tests.yaml"
-      - ".github/workflows/gpu-integration-tests.yaml"
   workflow_dispatch:
 
 concurrency:
