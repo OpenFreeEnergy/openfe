@@ -61,6 +61,11 @@ from openfe.protocols.openmm_utils.base_equilibration import (
     BaseEquilibrationUnit,
     EquilibrationInput,
 )
+from openfe.protocols.openmm_utils.equilibration_stages import (
+    EquilibrationStage,
+    StageProgress,
+    get_stage_progress,
+)
 from openfe.protocols.openmm_utils.offmolecule_utils import (
     _get_offmol_metadata,
     _get_unique_name,
@@ -471,6 +476,41 @@ class PlainMDUnitMixin:
         else:
             # In the NVT equilibration phase
             return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
+
+    @staticmethod
+    def _run_stage(
+        *,
+        simulation: openmm.app.Simulation,
+        progress: StageProgress,
+        temperature: KelvinQuantity,
+        barostat_frequency: Quantity,
+        output_settings: MDOutputSettings,
+        output_path: pathlib.Path | None,
+        verbose: bool,
+    ) -> None:
+        """Run the remaining steps of one equilibration stage.
+
+        Velocities are drawn only if the stage asks for it and starts in this
+        run; resuming part-way through a stage keeps the checkpoint velocities.
+        """
+        stage = progress.stage
+        if progress.steps_remaining == 0:
+            return
+
+        if verbose:
+            logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
+        PlainMDUnitMixin._run_dynamics(
+            simulation=simulation,
+            steps=progress.steps_remaining,
+            temperature=temperature,
+            barostat_frequency=barostat_frequency if stage.barostat else 0 * unit.timestep,
+            output_settings=output_settings,
+            verbose=verbose,
+            output_path=output_path,
+            reinitialize_velocities=(
+                stage.reinitialize_velocities and progress.steps_completed == 0
+            ),
+        )
 
     @staticmethod
     def _create_simulation(
@@ -1028,6 +1068,17 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
 class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     """Run PlainMD's existing minimization, optional NVT, and NPT stages."""
 
+    @staticmethod
+    def _reinitialize_velocities_for_production(stages: list[EquilibrationStage]) -> bool:
+        """Whether production should draw new velocities.
+
+        Production (NPT) keeps the velocities of a final NPT stage, and draws
+        new ones otherwise: as in the original PlainMD implementation, where
+        production drew new velocities if NPT equilibration was skipped.
+        """
+        stages_run = [stage for stage in stages if stage.steps > 0]
+        return not (stages_run and stages_run[-1].barostat)
+
     def _execute(
         self,
         ctx: gufe.Context,
@@ -1074,25 +1125,22 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         }
 
     @staticmethod
-    def _get_remaining_equilibration_steps(
-        *, current_step_count: int, equil_steps_nvt: int, equil_steps_npt: int
-    ) -> tuple[int, int]:
-        """Return NVT and NPT steps left from an equilibration checkpoint.
-
-        Step counts are absolute across the two dynamics phases; minimization
-        does not increment the OpenMM step count. Checkpoints from production
-        are not valid equilibration checkpoints.
-        """
-        nvt_end = equil_steps_nvt
-        npt_end = nvt_end + equil_steps_npt
-        if current_step_count < 0 or current_step_count > npt_end:
-            raise ValueError(
-                "Checkpoint step count is outside the equilibration interval: "
-                f"step={current_step_count}, equilibration_end_step={npt_end}"
-            )
-        nvt_remaining = max(0, nvt_end - current_step_count)
-        npt_remaining = npt_end - max(nvt_end, current_step_count)
-        return nvt_remaining, npt_remaining
+    def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
+        """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
+        return [
+            EquilibrationStage(
+                name="NVT",
+                steps=equil_steps_nvt,
+                barostat=False,
+                reinitialize_velocities=True,
+            ),
+            EquilibrationStage(
+                name="NPT",
+                steps=equil_steps_npt,
+                barostat=True,
+                reinitialize_velocities=True,
+            ),
+        ]
 
     def _equilibrate_state(
         self,
@@ -1106,11 +1154,12 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         equil_steps_npt: int | None = None,
         **state_kwargs: Any,
     ) -> dict[str, Any]:
-        """Minimize and equilibrate, resuming NVT or NPT when possible.
+        """Minimize, then run the stages from ``_get_stages``.
 
         A portable checkpoint written during equilibration skips minimization
-        and preserves velocities within the resumed phase. Starting NPT after
-        NVT reinitializes velocities as in the original PlainMD implementation.
+        and resumes the stage it falls in, keeping the checkpoint velocities.
+        A stage that starts in this run draws new velocities if it asks for
+        them, as NVT and NPT do in the original PlainMD implementation.
         The production unit manages its own checkpoint separately.
         """
         if state_kwargs:
@@ -1152,15 +1201,16 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                         output_settings,
                         output_dir / output_settings.minimized_structure,
                     )
-
-            current_step_count = simulation.context.getStepCount()
-            nvt_remaining, npt_remaining = self._get_remaining_equilibration_steps(
-                current_step_count=current_step_count,
+            stages = self._get_stages(
                 equil_steps_nvt=equil_steps_nvt,
                 equil_steps_npt=equil_steps_npt,
             )
+            stage_progress = get_stage_progress(
+                stages=stages,
+                current_step_count=simulation.context.getStepCount(),
+            )
 
-            # Checkpointing starts after minimization and covers NVT/NPT.
+            # Checkpointing starts after minimization and covers all stages.
             checkpoint_interval = settings_validation.get_simsteps(
                 sim_length=output_settings.checkpoint_interval,
                 timestep=integrator_settings.timestep,
@@ -1178,40 +1228,22 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 if output_settings.equil_nvt_structure
                 else None
             )
-            if nvt_remaining > 0:
-                if verbose:
-                    logger.info(f"Running NVT equilibration for {nvt_remaining} steps")
-                self._run_dynamics(
-                    simulation=simulation,
-                    steps=nvt_remaining,
-                    temperature=thermo_settings.temperature,
-                    barostat_frequency=0 * unit.timestep,
-                    output_settings=output_settings,
-                    verbose=verbose,
-                    output_path=nvt_path,
-                    # Retain checkpoint velocities when resuming inside NVT.
-                    reinitialize_velocities=not restart,
-                )
-
             npt_path = (
                 output_dir / output_settings.equil_npt_structure
                 if output_settings.equil_npt_structure
                 else None
             )
-            if npt_remaining > 0:
-                if verbose:
-                    logger.info(f"Running NPT equilibration for {npt_remaining} steps")
-                self._run_dynamics(
+            stage_pdbs = {"NVT": nvt_path, "NPT": npt_path}
+
+            for progress in stage_progress:
+                self._run_stage(
                     simulation=simulation,
-                    steps=npt_remaining,
+                    progress=progress,
                     temperature=thermo_settings.temperature,
                     barostat_frequency=integrator_settings.barostat_frequency,
                     output_settings=output_settings,
+                    output_path=stage_pdbs.get(progress.stage.name),
                     verbose=verbose,
-                    output_path=npt_path,
-                    # Within NPT, preserve saved velocities. At the NVT/NPT
-                    # boundary, initialize a new NPT velocity distribution.
-                    reinitialize_velocities=(not restart or current_step_count <= equil_steps_nvt),
                 )
 
             state_path = output_dir / "equilibrated_state.xml"
@@ -1226,7 +1258,9 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             return {
                 "equilibrated_state": state_path,
                 "equilibration_end_step": simulation.context.getStepCount(),
-                "reinitialize_velocities_for_production": equil_steps_npt == 0,
+                "reinitialize_velocities_for_production": (
+                    self._reinitialize_velocities_for_production(stages)
+                ),
                 "minimized_pdb": (
                     minimized_path
                     if minimized_path is not None and minimized_path.is_file()

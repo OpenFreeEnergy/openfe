@@ -22,6 +22,10 @@ from openfe.protocols.openmm_md.plain_md_methods import (
 )
 from openfe.protocols.openmm_utils import serialization
 from openfe.protocols.openmm_utils.base_equilibration import EquilibrationInput
+from openfe.protocols.openmm_utils.equilibration_stages import (
+    EquilibrationStage,
+    get_stage_progress,
+)
 
 from ...conftest import HAS_INTERNET
 
@@ -105,32 +109,37 @@ def test_check_restart(vacuum_protocol_settings, plain_md_checkpoint_path):
     ],
 )
 def test_remaining_equilibration_steps(step, remaining):
-    assert (
-        PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
-            current_step_count=step,
+    progress = get_stage_progress(
+        stages=PlainMDEquilibrationUnit._get_stages(
             equil_steps_nvt=250,
             equil_steps_npt=250,
-        )
-        == remaining
+        ),
+        current_step_count=step,
     )
+    assert tuple(p.steps_remaining for p in progress) == remaining
 
 
 @pytest.mark.parametrize("step", [-1, 501, 625])
 def test_invalid_equilibration_checkpoint_step(step):
     with pytest.raises(ValueError, match="outside the equilibration interval"):
-        PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
+        get_stage_progress(
+            stages=PlainMDEquilibrationUnit._get_stages(
+                equil_steps_nvt=250,
+                equil_steps_npt=250,
+            ),
             current_step_count=step,
-            equil_steps_nvt=250,
-            equil_steps_npt=250,
         )
 
 
 def test_remaining_equilibration_without_nvt():
-    assert PlainMDEquilibrationUnit._get_remaining_equilibration_steps(
+    progress = get_stage_progress(
+        stages=PlainMDEquilibrationUnit._get_stages(
+            equil_steps_nvt=0,
+            equil_steps_npt=250,
+        ),
         current_step_count=125,
-        equil_steps_nvt=0,
-        equil_steps_npt=250,
-    ) == (0, 125)
+    )
+    assert tuple(p.steps_remaining for p in progress) == (0, 125)
 
 
 @pytest.mark.skipif(
@@ -321,3 +330,23 @@ def test_resume_equilibration_from_npt_checkpoint(
     assert final.context.getStepCount() == 500
     assert final.context.getTime().value_in_unit(openmm_unit.picoseconds) == pytest.approx(2)
     del final
+
+
+@pytest.mark.parametrize(
+    "barostats, steps, expected",
+    [
+        pytest.param([False, True], [250, 250], False, id="NVT then NPT: keep"),
+        pytest.param([False, True], [250, 0], True, id="NPT skipped: redraw"),
+        pytest.param([False, True], [0, 0], True, id="no equilibration: redraw"),
+        pytest.param([True, False], [250, 250], True, id="last stage NVT: redraw"),
+        pytest.param([True, False], [250, 0], False, id="empty last stage ignored: keep"),
+    ],
+)
+def test_reinitialize_velocities_for_production(barostats, steps, expected):
+    stages = [
+        EquilibrationStage(
+            name=f"stage {i}", steps=n, barostat=barostat, reinitialize_velocities=True
+        )
+        for i, (barostat, n) in enumerate(zip(barostats, steps))
+    ]
+    assert PlainMDEquilibrationUnit._reinitialize_velocities_for_production(stages) is expected
