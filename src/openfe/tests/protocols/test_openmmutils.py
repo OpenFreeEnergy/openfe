@@ -353,6 +353,39 @@ class TestFEAnalysis:
             result_units=unit.kilocalorie_per_mole,
         )
 
+    def test_negative_bootstraps(self, reporter):
+        # Make sure an error is raised for a negative number of bootstrap iterations
+        with pytest.raises(ValueError, match="n_bootstraps must be a non-negative integer"):
+            multistate_analysis.MultistateEquilFEAnalysis(
+                reporter,
+                "repex",
+                unit.kilocalorie_per_mole,
+                n_bootstraps=-10,
+            )
+
+    @pytest.mark.parametrize("bootstraps, uncertainty_method", [(0, None), (3, "bootstrap")])
+    def test_bootstrap_uncertainty_method(self, bootstraps, uncertainty_method):
+        # Make sure the uncertainty method is set correctly based on the number of bootstraps requested
+
+        # work around dynamic attribute creation in Mock as `n_bootstraps` should be missing for the 0 case
+        mbar = mock.Mock(spec=["compute_free_energy_differences"])
+        if bootstraps > 0:
+            mbar.n_bootstraps = bootstraps
+        mbar.compute_free_energy_differences.return_value = {
+            "Delta_f": np.array([[0.0, 1.0], [-1.0, 0.0]]),
+            "dDelta_f": np.array([[0.0, 0.1], [0.1, 0.0]]),
+        }
+
+        dg, ddg = multistate_analysis.MultistateEquilFEAnalysis.get_free_energy(
+            mbar, 1.0 * ommunit.kilocalorie_per_mole, unit.kilojoule_per_mole
+        )
+        mbar.compute_free_energy_differences.assert_called_once_with(
+            compute_uncertainty=True, uncertainty_method=uncertainty_method
+        )
+        assert dg.m == pytest.approx(4.184)
+        assert ddg.m == pytest.approx(0.4184)
+        assert dg.units == ddg.units == unit.kilojoule_per_mole
+
     def test_free_energies(self, analyzer):
         ret_dict = analyzer.unit_results_dict
         assert len(ret_dict.items()) == 7
@@ -409,6 +442,33 @@ class TestFEAnalysis:
                 ]
             ),
             rtol=5e-01,
+        )  # fmt: skip
+
+    def test_overlap_matrix(self, analyzer):
+        overlap_data = analyzer.get_overlap_matrix()
+        assert "scalar" in overlap_data
+        assert pytest.approx(overlap_data["scalar"]) == 0.8547907163143524
+        assert "eigenvalues" in overlap_data
+        assert_allclose(
+            overlap_data["eigenvalues"],
+            np.array(
+                [
+                    1.00000000e+00, 1.45209284e-01, 1.19232008e-02, 2.47855781e-03,
+                    4.38902114e-04, 7.54493714e-05, 4.26657067e-05, 1.82225099e-05,
+                    4.92612751e-06, 1.25507275e-06, 4.53634055e-07
+                ]
+            )
+        )  # fmt: skip
+        assert "matrix" in overlap_data
+        assert_allclose(
+            overlap_data["matrix"][0, :],
+            np.array(
+                [
+                    0.09606693, 0.09572551, 0.0955758, 0.09554385,
+                    0.09550462, 0.09553254, 0.09389565, 0.09022111,
+                    0.08604789, 0.08112316, 0.07476295,
+                ]
+            ),
         )  # fmt: skip
 
     def test_forward_reverse_uln_to_ukln_to_uln_conversion(self, analyzer):
@@ -471,19 +531,19 @@ class TestFEAnalysis:
         The two parametrizations inject the failure into the lowest fraction's
         forward estimate (call 1) and reverse estimate (call 2) respectively.
         """
-        original = type(analyzer)._get_free_energy
+        original = type(analyzer).get_free_energy
         state = {"calls": 0}
 
-        def flaky_get_free_energy(analyzer_arg, u_ln, N_l, bootstraps, return_units):
+        def flaky_get_free_energy(mbar, kt, return_units):
             state["calls"] += 1
             # Fail the forward (call 1) or reverse (call 2) estimate of the
             # lowest fraction, mimicking an MBAR convergence failure on sparse
             # data in one of the two directions.
             if state["calls"] == fail_on_call:
                 raise ParameterError("forced low-fraction MBAR failure")
-            return original(analyzer_arg, u_ln, N_l, bootstraps, return_units)
+            return original(mbar, kt, return_units)
 
-        with mock.patch.object(analyzer, "_get_free_energy", flaky_get_free_energy):
+        with mock.patch.object(analyzer, "get_free_energy", flaky_get_free_energy):
             with pytest.warns(UserWarning, match="Could not obtain a free energy estimate"):
                 ret = analyzer.get_forward_and_reverse_analysis(num_samples=10)
 
@@ -517,14 +577,14 @@ class TestFEAnalysis:
         # matrix, so its forward/reverse slices span the full width. Failing on
         # that width targets the fraction-1.0 estimate regardless of num_samples.
         full_width = analyzer.analyzer._unbiased_decorrelated_u_ln.shape[1]
-        original = type(analyzer)._get_free_energy
+        original = analyzer._build_mbar
 
-        def flaky_get_free_energy(analyzer_arg, u_ln, N_l, bootstraps, return_units):
+        def flaky_build_mbar(u_ln, N_l, bootstraps):
             if u_ln.shape[1] == full_width:
                 raise ParameterError("forced full-data MBAR failure")
-            return original(analyzer_arg, u_ln, N_l, bootstraps, return_units)
+            return original(u_ln, N_l, bootstraps)
 
-        with mock.patch.object(analyzer, "_get_free_energy", flaky_get_free_energy):
+        with mock.patch.object(analyzer, "_build_mbar", flaky_build_mbar):
             with pytest.warns(UserWarning, match="full set of uncorrelated samples"):
                 ret = analyzer.get_forward_and_reverse_analysis(num_samples=10)
 
@@ -1440,6 +1500,7 @@ class TestOFFPartialCharge:
     reason="Internet seems to be unavailable and test data is not cached locally.",
 )
 def test_forward_backwards_failure(simulation_nc):
+    # TODO check if we can remove this test, it seems redundant with `test_forward_and_reverse_none_on_final_fraction_failure`
     rep = multistate.multistatereporter.MultiStateReporter(simulation_nc, open_mode="r")
     ana = multistate_analysis.MultistateEquilFEAnalysis(
         rep,
