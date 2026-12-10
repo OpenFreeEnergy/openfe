@@ -35,6 +35,8 @@ from openfe.protocols.openmm_utils.charge_generation import (
     HAS_NAGL,
     HAS_OPENEYE,
 )
+from openfe.protocols.openmm_utils.equilibration_stages import EquilibrationStage
+from openfe.protocols.restraint_utils.openmm.positional_restraints import get_restrained_system
 from openfe.tests.conftest import HAS_ESPALOMA
 
 
@@ -245,6 +247,7 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
         ],
         equil_steps_nvt=setup_results["equil_steps_nvt"] or 0,
         equil_steps_npt=setup_results["equil_steps_npt"],
+        component_residues=setup_results["component_residues"],
         verbose=True,
         scratch_basepath=equil_path,
         shared_basepath=equil_path,
@@ -272,9 +275,21 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
     )
     assert prod_results["nc"].exists()
     messages = [r.message for r in caplog.records]
+    k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
     assert "Minimizing systems" in messages
+    assert f"Minimization positional restraints: {5 * k_unit} (scale=1)" in messages
+    # NVT heats from 50 K in 10 chunks of 25 steps
     assert "Running NVT equilibration for 250 steps" in messages
-    assert "Running NPT equilibration for 250 steps" in messages
+    assert f"NVT positional restraints: {5 * k_unit} (scale=1)" in messages
+    assert "NVT: 25 steps at 50.00 kelvin" in messages
+    assert "NVT: 25 steps at 298.15 kelvin" in messages
+    # NPT splits its 250 steps into thirds, releasing the restraints
+    assert "Running NPT restrained equilibration for 83 steps" in messages
+    assert f"NPT restrained positional restraints: {1 * k_unit} (scale=0.2)" in messages
+    assert "Running NPT weakly restrained equilibration for 83 steps" in messages
+    assert f"NPT weakly restrained positional restraints: {0.2 * k_unit} (scale=0.04)" in messages
+    assert "Running NPT equilibration for 84 steps" in messages
+    assert "NPT positional restraints: None (scale=0)" in messages
     assert "Running production phase for 250 steps" in messages
 
 
@@ -683,6 +698,263 @@ def test_unit_tagging(benzene_system, tmp_path):
         repeats.add(ret.outputs["repeat_id"])
     # repeats are random ints, so check we got 3 individual numbers
     assert len(repeats) == 3
+
+
+K_RESTRAINT = 100 * unit.kilocalorie_per_mole / unit.angstrom**2
+
+
+class TestRestrainedEquilibration:
+    """PlainMD equilibration with a patched, positionally restrained schedule."""
+
+    @pytest.fixture
+    def restrained_md(self, benzene_vacuum_system, vac_settings, tmp_path):
+        """
+        Run PlainMD setup for benzene in vacuum and return what the restrained
+        equilibration tests need.
+
+        Checkpoints are written every 0.5 ps (125 steps), so equilibration and
+        production both leave a checkpoint behind.
+        """
+        vac_settings.simulation_settings.production_length = 1 * unit.picosecond
+        vac_settings.output_settings.checkpoint_interval = 0.5 * unit.picosecond
+        protocol = PlainMDProtocol(settings=vac_settings)
+        dag = protocol.create(
+            stateA=benzene_vacuum_system,
+            stateB=benzene_vacuum_system,
+            mapping=None,
+        )
+        setup_unit, equil_unit, prod_unit = list(dag.protocol_units)
+        paths = {name: tmp_path / name for name in ("setup", "equilibration", "production")}
+        for path in paths.values():
+            path.mkdir()
+
+        setup_results = setup_unit.run(
+            dry=False,
+            verbose=False,
+            scratch_basepath=paths["setup"],
+            shared_basepath=paths["setup"],
+        )
+        topology = openmm.app.PDBFile(str(setup_results["system_pdb"])).getTopology()
+        equilibration_input = EquilibrationInput(
+            index=0,
+            state=None,
+            system=serialization.deserialize(setup_results["system"]),
+            positions=np.load(setup_results["positions"]) * omm_unit.nanometers,
+            topology=topology,
+        )
+        carbons = [atom.index for atom in topology.atoms() if atom.element.symbol == "C"]
+        return setup_results, equil_unit, prod_unit, paths, equilibration_input, carbons
+
+    @staticmethod
+    def _run_equilibration(
+        equil_unit,
+        equilibration_input,
+        path,
+        component_residues,
+        minimization_spring_constant=None,
+    ):
+        """
+        Run PlainMD equilibration with a restrained schedule, restraining the
+        solute heavy atoms: minimization at the given spring constant, then
+        two stages at K and K/2.
+        """
+        stages = [
+            EquilibrationStage(
+                name="restrained",
+                steps=250,
+                barostat=False,
+                reinitialize_velocities=True,
+                restraint_spring_constant=K_RESTRAINT,
+            ),
+            # the barostat flag has no effect in vacuum, but makes this the
+            # equivalent of PlainMD's final NPT stage for production's velocities
+            EquilibrationStage(
+                name="half restrained",
+                steps=250,
+                barostat=True,
+                reinitialize_velocities=False,
+                restraint_spring_constant=K_RESTRAINT / 2,
+            ),
+        ]
+        with (
+            mock.patch.object(
+                PlainMDEquilibrationUnit, "_get_stages", new=staticmethod(lambda **kwargs: stages)
+            ),
+            mock.patch.object(
+                PlainMDEquilibrationUnit,
+                "_get_minimization_restraint_spring_constant",
+                new=staticmethod(lambda: minimization_spring_constant),
+            ),
+        ):
+            results = equil_unit.run(
+                equilibration_inputs=[equilibration_input],
+                equil_steps_nvt=0,
+                equil_steps_npt=0,
+                component_residues=component_residues,
+                verbose=True,
+                scratch_basepath=path,
+                shared_basepath=path,
+            )
+        return results["equilibrated_states"][0]
+
+    @staticmethod
+    def _checkpoint_state(path):
+        return openmm.XmlSerializer.deserialize(path.read_text())
+
+    @pytest.mark.parametrize(
+        "minimization_spring_constant, scales",
+        [
+            pytest.param(None, (0, 1, 0.5), id="unrestrained minimization"),
+            pytest.param(2 * K_RESTRAINT, (1, 0.5, 0.25), id="restrained minimization"),
+        ],
+    )
+    def test_equilibration_and_production(
+        self, restrained_md, caplog, minimization_spring_constant, scales
+    ):
+        """
+        A restrained schedule restrains the selected atoms during minimization
+        and each stage, at their own strength, and production runs from the
+        equilibrated State on the unrestrained setup System.
+        """
+        setup_results, equil_unit, prod_unit, paths, equilibration_input, carbons = restrained_md
+        minimization_scale, restrained_scale, half_restrained_scale = scales
+
+        # benzene's heavy atoms are its carbons
+        restrained_atoms = PlainMDEquilibrationUnit._get_restrained_atoms(
+            state_input=equilibration_input,
+            component_residues=setup_results["component_residues"],
+            chemical_system=equil_unit.inputs["stateA"],
+        )
+
+        assert restrained_atoms == carbons
+
+        # record the restraint scale the minimizer sees
+        minimize_energy = openmm.app.Simulation.minimizeEnergy
+        minimization_scales = []
+
+        def record_scale(simulation, **kwargs):
+            scale = simulation.context.getParameter("positional_restraint_scale")
+            minimization_scales.append(scale)
+            return minimize_energy(simulation, **kwargs)
+
+        caplog.set_level(logging.INFO)
+        with mock.patch.object(
+            openmm.app.Simulation, "minimizeEnergy", autospec=True, side_effect=record_scale
+        ):
+            equilibrated = self._run_equilibration(
+                equil_unit,
+                equilibration_input,
+                paths["equilibration"],
+                setup_results["component_residues"],
+                minimization_spring_constant=minimization_spring_constant,
+            )
+
+        # minimization and each stage scale the restraints to their own strength
+        assert minimization_scales == [pytest.approx(minimization_scale)]
+        messages = [r.message for r in caplog.records]
+        assert (
+            f"Minimization positional restraints: {minimization_spring_constant} "
+            f"(scale={minimization_scale:g})"
+        ) in messages
+        assert f"restrained positional restraints: {K_RESTRAINT} (scale={restrained_scale:g})" in (
+            messages
+        )
+        assert (
+            f"half restrained positional restraints: {K_RESTRAINT / 2} "
+            f"(scale={half_restrained_scale:g})"
+        ) in messages
+
+        # the last equilibration checkpoint (step 500) holds the second stage's scale
+        checkpoint = self._checkpoint_state(paths["equilibration"] / "checkpoint.xml")
+        assert checkpoint.getStepCount() == 500
+        assert checkpoint.getParameters()["positional_restraint_scale"] == pytest.approx(
+            half_restrained_scale
+        )
+
+        # the restrained carbons stay close to their reference positions
+        state_xml = equilibrated["equilibrated_state"].read_text()
+        final = (
+            openmm.XmlSerializer.deserialize(state_xml)
+            .getPositions(asNumpy=True)
+            .value_in_unit(omm_unit.angstrom)[carbons]
+        )
+        reference = equilibration_input.positions.value_in_unit(omm_unit.angstrom)[carbons]
+        assert np.sqrt(((final - reference) ** 2).sum(axis=1).mean()) < 0.6
+
+        # the State handed to production has no restraint parameter, and
+        # production keeps the velocities of the final (NPT) stage
+        assert "<Parameters" not in state_xml
+        assert equilibrated["reinitialize_velocities_for_production"] is False
+
+        # the setup System is unchanged and production runs from the State
+        assert not any(
+            f.getName() == "PositionalRestraints" for f in equilibration_input.system.getForces()
+        )
+        prod_results = prod_unit.run(
+            system=serialization.deserialize(setup_results["system"]),
+            topology=equilibration_input.topology,
+            equilibrated_state=equilibrated["equilibrated_state"],
+            equilibration_end_step=equilibrated["equilibration_end_step"],
+            prod_steps=setup_results["prod_steps"],
+            reinitialize_velocities_for_production=equilibrated[
+                "reinitialize_velocities_for_production"
+            ],
+            verbose=False,
+            scratch_basepath=paths["production"],
+            shared_basepath=paths["production"],
+        )
+        assert prod_results["nc"].exists()
+        final_step = self._checkpoint_state(prod_results["last_checkpoint"]).getStepCount()
+        assert final_step == equilibrated["equilibration_end_step"] + setup_results["prod_steps"]
+
+    def test_resume(self, restrained_md, caplog):
+        """
+        Resuming part-way through a restrained stage sets the stage's scale,
+        whatever scale the checkpoint holds.
+        """
+        setup_results, equil_unit, prod_unit, paths, equilibration_input, carbons = restrained_md
+
+        # a checkpoint at step 375, half-way through the second stage, with a
+        # wrong scale saved in it
+        restrained_system = get_restrained_system(
+            system=equilibration_input.system,
+            reference_positions=equilibration_input.positions,
+            restrained_atoms=carbons,
+            spring_constant=2 * K_RESTRAINT,
+        )
+        context = openmm.Context(
+            restrained_system,
+            openmm.VerletIntegrator(0.001),
+            openmm.Platform.getPlatformByName("CPU"),
+        )
+        context.setPositions(equilibration_input.positions)
+        context.setVelocitiesToTemperature(298.15 * omm_unit.kelvin)
+        context.setStepCount(375)
+        context.setParameter("positional_restraint_scale", 0.9)
+        state = context.getState(getPositions=True, getVelocities=True, getParameters=True)
+        (paths["equilibration"] / "checkpoint.xml").write_text(
+            openmm.XmlSerializer.serialize(state)
+        )
+        del context
+
+        caplog.set_level(logging.INFO)
+        equilibrated = self._run_equilibration(
+            equil_unit,
+            equilibration_input,
+            paths["equilibration"],
+            setup_results["component_residues"],
+            minimization_spring_constant=2 * K_RESTRAINT,
+        )
+
+        messages = [r.message for r in caplog.records]
+        assert "Restarting simulation from checkpoint state" in messages
+        assert "Minimizing systems" not in messages
+        assert not any(m.startswith("Running restrained equilibration") for m in messages)
+        assert "Running half restrained equilibration for 125 steps" in messages
+        assert f"half restrained positional restraints: {K_RESTRAINT / 2} (scale=0.25)" in messages
+        assert equilibrated["equilibration_end_step"] == 500
+        checkpoint = self._checkpoint_state(paths["equilibration"] / "checkpoint.xml")
+        assert checkpoint.getParameters()["positional_restraint_scale"] == pytest.approx(0.25)
 
 
 def test_gather(solvent_protocol_dag, tmp_path):

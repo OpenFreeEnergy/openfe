@@ -6,6 +6,7 @@ import pathlib
 import shutil
 
 import gufe
+import numpy as np
 import openmm
 import openmm.unit as openmm_unit
 import pytest
@@ -101,22 +102,115 @@ def test_check_restart(vacuum_protocol_settings, plain_md_checkpoint_path):
 @pytest.mark.parametrize(
     "step, remaining",
     [
-        (0, (250, 250)),
-        (125, (125, 250)),  # partial NVT
-        (250, (0, 250)),  # exactly at NVT/NPT boundary
-        (375, (0, 125)),  # partial NPT
-        (500, (0, 0)),  # equilibration complete
+        (0, (250, 100, 100, 100)),
+        (125, (125, 100, 100, 100)),  # partial NVT
+        (250, (0, 100, 100, 100)),  # exactly at NVT/NPT boundary
+        (400, (0, 0, 50, 100)),  # partial second NPT stage
+        (550, (0, 0, 0, 0)),  # equilibration complete
     ],
 )
 def test_remaining_equilibration_steps(step, remaining):
     progress = get_stage_progress(
         stages=PlainMDEquilibrationUnit._get_stages(
             equil_steps_nvt=250,
-            equil_steps_npt=250,
+            equil_steps_npt=300,
         ),
         current_step_count=step,
     )
     assert tuple(p.steps_remaining for p in progress) == remaining
+
+
+def test_default_schedule():
+    k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
+    stages = PlainMDEquilibrationUnit._get_stages(equil_steps_nvt=250, equil_steps_npt=250)
+
+    assert [stage.name for stage in stages] == [
+        "NVT",
+        "NPT restrained",
+        "NPT weakly restrained",
+        "NPT",
+    ]
+    assert [stage.steps for stage in stages] == [250, 83, 83, 84]
+    assert [stage.barostat for stage in stages] == [False, True, True, True]
+    assert [stage.restraint_spring_constant for stage in stages] == [
+        5 * k_unit,
+        1 * k_unit,
+        0.2 * k_unit,
+        None,
+    ]
+    assert stages[0].start_temperature == 50 * unit.kelvin
+    assert all(stage.start_temperature is None for stage in stages[1:])
+    # velocities are drawn once, then carried through the stages
+    assert [stage.reinitialize_velocities for stage in stages] == [True, False, False, False]
+    assert PlainMDEquilibrationUnit._get_minimization_restraint_spring_constant() == 5 * k_unit
+
+
+def test_default_schedule_without_nvt():
+    """Without NVT, the first NPT stage draws the velocities."""
+    stages = PlainMDEquilibrationUnit._get_stages(equil_steps_nvt=0, equil_steps_npt=250)
+    assert [stage.reinitialize_velocities for stage in stages] == [True, True, False, False]
+
+
+def test_get_component_residues(benzene_system):
+    ligand = benzene_system.components["ligand"]
+    solvent = benzene_system.components["solvent"]
+    comp_resids = {ligand: np.array([0]), solvent: np.array([1, 2, 3])}
+
+    component_residues = PlainMDSetupUnit._get_component_residues(
+        comp_resids=comp_resids,
+        chemical_system=benzene_system,
+    )
+    assert component_residues == {"ligand": [0], "solvent": [1, 2, 3]}
+    # plain ints, so the setup results serialise
+    assert all(type(r) is int for rs in component_residues.values() for r in rs)
+
+
+def test_get_restrained_atoms(T4_protein_component, benzene_modifications):
+    """The heavy atoms of the small molecules and the protein, without the
+    protein's waters and ions or the solvent."""
+    chemical_system = openfe.ChemicalSystem(
+        {
+            "protein": T4_protein_component,
+            "ligand": benzene_modifications["benzene"],
+            "solvent": openfe.SolventComponent(),
+        }
+    )
+    topology = openmm.app.Topology()
+    chain = topology.addChain()
+    elements = {symbol: openmm.app.Element.getBySymbol(symbol) for symbol in "HCNO"}
+    elements["Na"] = openmm.app.Element.getBySymbol("Na")
+
+    def add_residue(name, symbols):
+        residue = topology.addResidue(name, chain)
+        atoms = [
+            topology.addAtom(f"{symbol}{i}", elements[symbol], residue).index
+            for i, symbol in enumerate(symbols)
+        ]
+        return residue.index, atoms
+
+    ala, ala_atoms = add_residue("ALA", ["N", "C", "C", "O", "C", "H"])
+    crystal_water, _ = add_residue("HOH", ["O", "H", "H"])
+    ion, _ = add_residue("NA", ["Na"])
+    ligand, ligand_atoms = add_residue("LIG", ["C", "C", "O", "H"])
+    solvent, _ = add_residue("HOH", ["O", "H", "H"])
+
+    state_input = EquilibrationInput(
+        index=0,
+        state=None,
+        system=openmm.System(),
+        positions=np.zeros((topology.getNumAtoms(), 3)) * openmm_unit.nanometer,
+        topology=topology,
+    )
+    restrained_atoms = PlainMDEquilibrationUnit._get_restrained_atoms(
+        state_input=state_input,
+        component_residues={
+            "protein": [ala, crystal_water, ion],
+            "ligand": [ligand],
+            "solvent": [solvent],
+        },
+        chemical_system=chemical_system,
+    )
+    assert sorted(restrained_atoms) == ala_atoms[:5] + ligand_atoms[:3]
 
 
 @pytest.mark.parametrize("step", [-1, 501, 625])
@@ -135,11 +229,11 @@ def test_remaining_equilibration_without_nvt():
     progress = get_stage_progress(
         stages=PlainMDEquilibrationUnit._get_stages(
             equil_steps_nvt=0,
-            equil_steps_npt=250,
+            equil_steps_npt=300,
         ),
-        current_step_count=125,
+        current_step_count=150,
     )
-    assert tuple(p.steps_remaining for p in progress) == (0, 125)
+    assert tuple(p.steps_remaining for p in progress) == (0, 0, 50, 100)
 
 
 @pytest.mark.skipif(
@@ -186,6 +280,7 @@ class TestPlainMDResume:
             ],
             equil_steps_nvt=setup_results["equil_steps_nvt"] or 0,
             equil_steps_npt=setup_results["equil_steps_npt"],
+            component_residues=setup_results["component_residues"],
             scratch_basepath=equil_path,
             shared_basepath=equil_path,
         )
@@ -265,7 +360,8 @@ def test_resume_equilibration_from_npt_checkpoint(
     tmp_path,
     caplog,
 ):
-    """The legacy 1.5-ps checkpoint resumes NPT and ends at 2 ps.
+    """The legacy 1.5-ps checkpoint (step 375) resumes in the second NPT stage
+    and ends at 2 ps.
 
     Unlike the production test, this intentionally uses the original
     mid-equilibration checkpoint fixture.
@@ -303,6 +399,7 @@ def test_resume_equilibration_from_npt_checkpoint(
         ],
         equil_steps_nvt=setup["equil_steps_nvt"] or 0,
         equil_steps_npt=setup["equil_steps_npt"],
+        component_residues=setup["component_residues"],
         shared_basepath=equil_dir,
         scratch_basepath=equil_dir,
     )
@@ -312,7 +409,10 @@ def test_resume_equilibration_from_npt_checkpoint(
     assert "Restarting simulation from checkpoint state" in caplog.text
     assert "Minimizing systems" not in caplog.text
     assert "Running NVT equilibration" not in caplog.text
-    assert "Running NPT equilibration for 125 steps" in caplog.text
+    assert "Running NPT restrained equilibration" not in caplog.text
+    # NPT's 250 steps are split 83/83/84, so step 375 is 42 steps into the second stage
+    assert "Running NPT weakly restrained equilibration for 41 steps" in caplog.text
+    assert "Running NPT equilibration for 84 steps" in caplog.text
     assert state["equilibration_end_step"] == 500
     assert state["equilibrated_state"].is_file()
     assert state["reinitialize_velocities_for_production"] is False

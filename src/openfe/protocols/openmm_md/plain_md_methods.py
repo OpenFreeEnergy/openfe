@@ -22,11 +22,13 @@ from typing import Any, Iterable, Optional
 import gufe
 import mdtraj
 import numpy as np
+import numpy.typing as npt
 import openmm
 import openmm.unit as omm_unit
 from gufe import (
     BaseSolventComponent,
     ChemicalSystem,
+    ProteinComponent,
     SmallMoleculeComponent,
     SolvatedPDBComponent,
     settings,
@@ -64,7 +66,10 @@ from openfe.protocols.openmm_utils.base_equilibration import (
 from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
     StageProgress,
+    get_max_restraint_spring_constant,
+    get_positional_restraint_scale,
     get_stage_progress,
+    get_temperature_chunks,
 )
 from openfe.protocols.openmm_utils.offmolecule_utils import (
     _get_offmol_metadata,
@@ -76,6 +81,11 @@ from openfe.protocols.openmm_utils.offmolecule_utils import (
 from openfe.protocols.openmm_utils.omm_settings import (
     BasePartialChargeSettings,
     FemtosecondQuantity,
+)
+from openfe.protocols.restraint_utils.geometry.utils import get_residue_heavy_atom_idxs
+from openfe.protocols.restraint_utils.openmm.positional_restraints import (
+    get_restrained_system,
+    set_positional_restraint_scale,
 )
 from openfe.utils import log_system_probe, without_oechem_backend
 
@@ -492,6 +502,9 @@ class PlainMDUnitMixin:
 
         Velocities are drawn only if the stage asks for it and starts in this
         run; resuming part-way through a stage keeps the checkpoint velocities.
+
+        A heating stage runs in chunks, setting the integrator temperature
+        before each one; other stages run at ``temperature`` in one go.
         """
         stage = progress.stage
         if progress.steps_remaining == 0:
@@ -499,18 +512,26 @@ class PlainMDUnitMixin:
 
         if verbose:
             logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
-        PlainMDUnitMixin._run_dynamics(
-            simulation=simulation,
-            steps=progress.steps_remaining,
-            temperature=temperature,
-            barostat_frequency=barostat_frequency if stage.barostat else 0 * unit.timestep,
-            output_settings=output_settings,
-            verbose=verbose,
-            output_path=output_path,
-            reinitialize_velocities=(
-                stage.reinitialize_velocities and progress.steps_completed == 0
-            ),
-        )
+
+        chunks = get_temperature_chunks(progress=progress, temperature=temperature)
+
+        for i, (steps, chunk_temperature) in enumerate(chunks):
+            simulation.integrator.setTemperature(to_openmm(chunk_temperature))
+
+            if verbose and stage.start_temperature is not None:
+                logger.info(f"{stage.name}: {steps} steps at {chunk_temperature:.2f}")
+            PlainMDUnitMixin._run_dynamics(
+                simulation=simulation,
+                steps=steps,
+                temperature=chunk_temperature,
+                barostat_frequency=barostat_frequency if stage.barostat else 0 * unit.timestep,
+                output_settings=output_settings,
+                verbose=verbose,
+                output_path=output_path if i == len(chunks) - 1 else None,
+                reinitialize_velocities=(
+                    i == 0 and stage.reinitialize_velocities and progress.steps_completed == 0
+                ),
+            )
 
     @staticmethod
     def _create_simulation(
@@ -833,6 +854,25 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
     """
 
     @staticmethod
+    def _get_component_residues(
+        *,
+        comp_resids: dict[gufe.Component, npt.NDArray],
+        chemical_system: ChemicalSystem,
+    ) -> dict[str, list[int]]:
+        """
+        Get the residue indices of each component, keyed by its label in the
+        ChemicalSystem.
+
+        This is ``comp_resids`` in a form that can be serialized: labels
+        instead of Components as keys, and lists of ints instead of arrays.
+        Later units select atoms from it, e.g. to restrain them.
+        """
+        labels = {component: label for label, component in chemical_system.components.items()}
+        return {
+            labels[component]: [int(r) for r in resids] for component, resids in comp_resids.items()
+        }
+
+    @staticmethod
     def _assign_partial_charges(
         charge_settings: OpenFFPartialChargeSettings,
         smc_components: dict[SmallMoleculeComponent, OFFMolecule],
@@ -1037,6 +1077,10 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             "equil_steps_nvt": equil_steps_nvt,
             "equil_steps_npt": equil_steps_npt,
             "prod_steps": prod_steps,
+            "component_residues": self._get_component_residues(
+                comp_resids=comp_resids,
+                chemical_system=stateA,
+            ),
         }
         if dry:
             # add non serialised stuff for testing
@@ -1070,7 +1114,50 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
 
 
 class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
-    """Run PlainMD's existing minimization, optional NVT, and NPT stages."""
+    """Run PlainMD's restrained minimization and equilibration stages, see ``_get_stages``."""
+
+    @staticmethod
+    def _get_restrained_atoms(
+        *,
+        state_input: EquilibrationInput,
+        component_residues: dict[str, list[int]],
+        chemical_system: ChemicalSystem,
+    ) -> list[int]:
+        """The atoms to restrain in stages with positional restraints.
+
+        PlainMD restrains the heavy atoms of the small molecules and the
+        protein. Waters and ions inside the protein component (e.g. crystal
+        waters) are left out: any protein residue with at most one heavy atom.
+        Other components, such as the solvent, are not restrained.
+        """
+        residues = list(state_input.topology.residues())
+
+        def n_heavy_atoms(residue_idx: int) -> int:
+            return sum(
+                1
+                for atom in residues[residue_idx].atoms()
+                if atom.element is not None and atom.element.atomic_number > 1
+            )
+
+        restrained_residues = []
+        for label, residue_idxs in component_residues.items():
+            component = chemical_system.components[label]
+            if isinstance(component, SmallMoleculeComponent):
+                restrained_residues += residue_idxs
+            elif isinstance(component, ProteinComponent):
+                restrained_residues += [r for r in residue_idxs if n_heavy_atoms(r) > 1]
+        return get_residue_heavy_atom_idxs(
+            topology=state_input.topology,
+            residue_idxs=restrained_residues,
+        )
+
+    @staticmethod
+    def _get_minimization_restraint_spring_constant() -> Quantity | None:
+        """The positional restraint spring constant during minimization.
+
+        ``None`` would mean minimization is unrestrained.
+        """
+        return 5 * (unit.kilocalorie_per_mole / unit.angstrom**2)
 
     @staticmethod
     def _reinitialize_velocities_for_production(stages: list[EquilibrationStage]) -> bool:
@@ -1119,6 +1206,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             ],
             equil_steps_nvt=setup["equil_steps_nvt"] or 0,
             equil_steps_npt=setup["equil_steps_npt"],
+            component_residues=setup["component_residues"],
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
         )
@@ -1130,21 +1218,48 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
 
     @staticmethod
     def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
-        """PlainMD's schedule: NVT then NPT, each starting from new velocities."""
-        return [
-            EquilibrationStage(
-                name="NVT",
-                steps=equil_steps_nvt,
-                barostat=False,
-                reinitialize_velocities=True,
-            ),
-            EquilibrationStage(
-                name="NPT",
-                steps=equil_steps_npt,
-                barostat=True,
-                reinitialize_velocities=True,
-            ),
+        """PlainMD's schedule, with positional restraints on the solute heavy atoms.
+
+        Spring constants are K in E = (K/2) d**2:
+
+        1. NVT, heating from 50 K to the protocol temperature, K = 5 kcal/mol/A**2
+           (``equil_steps_nvt`` steps).
+        2. NPT, K = 1 kcal/mol/A**2.
+        3. NPT, K = 0.2 kcal/mol/A**2.
+        4. NPT, unrestrained.
+
+        The three NPT stages split ``equil_steps_npt`` into (almost) equal
+        thirds. Minimization uses K = 5 kcal/mol/A**2, see
+        ``_get_minimization_restraint_spring_constant``. Velocities are drawn
+        at the start of the first stage that runs and carried through the rest.
+        """
+        k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
+        npt_steps = [
+            equil_steps_npt // 3,
+            equil_steps_npt // 3,
+            equil_steps_npt - 2 * (equil_steps_npt // 3),
         ]
+        schedule = [
+            ("NVT", equil_steps_nvt, False, 5 * k_unit, 50 * unit.kelvin),
+            ("NPT restrained", npt_steps[0], True, 1 * k_unit, None),
+            ("NPT weakly restrained", npt_steps[1], True, 0.2 * k_unit, None),
+            ("NPT", npt_steps[2], True, None, None),
+        ]
+        stages = []
+        velocities_drawn = False
+        for name, steps, barostat, spring_constant, start_temperature in schedule:
+            stages.append(
+                EquilibrationStage(
+                    name=name,
+                    steps=steps,
+                    barostat=barostat,
+                    reinitialize_velocities=not velocities_drawn,
+                    restraint_spring_constant=spring_constant,
+                    start_temperature=start_temperature,
+                )
+            )
+            velocities_drawn = velocities_drawn or steps > 0
+        return stages
 
     def _equilibrate_state(
         self,
@@ -1156,6 +1271,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         verbose: bool,
         equil_steps_nvt: int | None = None,
         equil_steps_npt: int | None = None,
+        component_residues: dict[str, list[int]] | None = None,
         **state_kwargs: Any,
     ) -> dict[str, Any]:
         """Minimize, then run the stages from ``_get_stages``.
@@ -1163,14 +1279,23 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         A portable checkpoint written during equilibration skips minimization
         and resumes the stage it falls in, keeping the checkpoint velocities.
         A stage that starts in this run draws new velocities if it asks for
-        them, as NVT and NPT do in the original PlainMD implementation.
+        them.
         The production unit manages its own checkpoint separately.
+
+        If minimization or any stage has positional restraints, they are added
+        to a copy of the System, tied to the input positions, with the largest
+        spring constant used. Minimization and each stage then scale them to
+        their own spring constant. The equilibrated State is saved without the
+        restraint parameter, so production loads it into the unrestrained
+        System.
         """
         if state_kwargs:
             raise TypeError(f"Unexpected equilibration arguments: {', '.join(state_kwargs)}")
 
-        if equil_steps_nvt is None or equil_steps_npt is None:
-            raise TypeError("equil_steps_nvt and equil_steps_npt must be provided")
+        if equil_steps_nvt is None or equil_steps_npt is None or component_residues is None:
+            raise TypeError(
+                "equil_steps_nvt, equil_steps_npt and component_residues must be provided"
+            )
         self._prepare(verbose, scratch_dir, output_dir)
 
         protocol_settings: PlainMDProtocolSettings = self._inputs["protocol"].settings
@@ -1179,14 +1304,38 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         output_settings = protocol_settings.output_settings
         integrator_settings = protocol_settings.integrator_settings
 
+        stages = self._get_stages(equil_steps_nvt=equil_steps_nvt, equil_steps_npt=equil_steps_npt)
+        minimization_spring_constant = self._get_minimization_restraint_spring_constant()
+        max_restraint_spring_constant = get_max_restraint_spring_constant(
+            stages=stages,
+            minimization_spring_constant=minimization_spring_constant,
+        )
+        restrained_atoms = self._get_restrained_atoms(
+            state_input=state_input,
+            component_residues=component_residues,
+            chemical_system=self._inputs["stateA"],
+        )
+
+        if not restrained_atoms:
+            # nothing to restrain, e.g. a box of solvent
+            max_restraint_spring_constant = None
+        system = state_input.system
+        if max_restraint_spring_constant is not None:
+            system = get_restrained_system(
+                system=system,
+                reference_positions=state_input.positions,
+                restrained_atoms=restrained_atoms,
+                spring_constant=max_restraint_spring_constant,
+            )
+
         simulation, integrator = self._create_simulation(
-            system=state_input.system,
+            system=system,
             topology=state_input.topology,
             protocol_settings=protocol_settings,
         )
         try:
             if dry:
-                return {"debug": {"system": state_input.system}}
+                return {"debug": {"system": system}}
 
             checkpoint_path = output_dir / output_settings.checkpoint_storage_filename
             restart = self._check_restart(output_settings, output_dir)
@@ -1196,6 +1345,21 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 simulation.loadState(str(checkpoint_path))
             else:
                 simulation.context.setPositions(state_input.positions)
+                if max_restraint_spring_constant is not None:
+                    minimization_scale = get_positional_restraint_scale(
+                        spring_constant=minimization_spring_constant,
+                        max_spring_constant=max_restraint_spring_constant,
+                    )
+                    set_positional_restraint_scale(
+                        context=simulation.context,
+                        scale=minimization_scale,
+                    )
+
+                    if verbose:
+                        logger.info(
+                            f"Minimization positional restraints: "
+                            f"{minimization_spring_constant} (scale={minimization_scale:g})"
+                        )
                 if verbose:
                     logger.info("Minimizing systems")
                 simulation.minimizeEnergy(maxIterations=sim_settings.minimization_steps)
@@ -1240,6 +1404,22 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             stage_pdbs = {"NVT": nvt_path, "NPT": npt_path}
 
             for progress in stage_progress:
+                if progress.steps_remaining == 0:
+                    continue
+                if max_restraint_spring_constant is not None:
+                    restraint_scale = get_positional_restraint_scale(
+                        spring_constant=progress.stage.restraint_spring_constant,
+                        max_spring_constant=max_restraint_spring_constant,
+                    )
+                    set_positional_restraint_scale(
+                        context=simulation.context,
+                        scale=restraint_scale,
+                    )
+                    if verbose:
+                        logger.info(
+                            f"{progress.stage.name} positional restraints: "
+                            f"{progress.stage.restraint_spring_constant} (scale={restraint_scale:g})"
+                        )
                 self._run_stage(
                     simulation=simulation,
                     progress=progress,
@@ -1251,7 +1431,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                 )
 
             state_path = output_dir / "equilibrated_state.xml"
-
+            # Save the State without the restraint parameter for production
             self._save_equilibrated_state(simulation=simulation, state_path=state_path)
 
             minimized_path = (
@@ -1523,6 +1703,7 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
         )
+
         return {
             "repeat_id": self._inputs["repeat_id"],
             "generation": self._inputs["generation"],
