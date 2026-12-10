@@ -4,7 +4,7 @@
 
 **Changed:**
 
-* SepTop and ABFE ligand RMSD is now computed over heavy atoms only, avoiding very long analysis times for ligands with many methyl groups.
+* SepTop and ABFE ligand RMSD is now computed over heavy atoms only, avoiding very long analysis times for ligands with many methyl groups (PR #2379).
 
 **Deprecated:**
 
