@@ -677,8 +677,7 @@ class PlainMDUnitMixin:
                 openmm.app.CheckpointReporter(
                     file=str(shared_basepath / output_settings.checkpoint_storage_filename),
                     reportInterval=checkpoint_interval,
-                    writeState=True,
-                    # writes portable XML via simulation.saveState()
+                    writeState=True,  # writes portable XML via simulation.saveState()
                 )
             )
 
@@ -696,8 +695,7 @@ class PlainMDUnitMixin:
                 simulation=simulation,
                 steps=equil_steps_nvt,
                 temperature=temperature,
-                barostat_frequency=0 * unit.timestep,
-                # turn off the barostat for this stage
+                barostat_frequency=0 * unit.timestep,  # turn off the barostat for this stage
                 output_settings=output_settings,
                 verbose=verbose,
                 output_path=output_path,
@@ -780,8 +778,7 @@ class PlainMDUnitMixin:
             barostat_frequency=barostat_frequency,
             output_settings=output_settings,
             verbose=verbose,
-            output_path=None,
-            # the trajectory is saved for the production run so don't save again
+            output_path=None,  # the trajectory is saved for the production run so don't save again
             reinitialize_velocities=reinitialize_velocities,
         )
 
@@ -1488,6 +1485,7 @@ class PlainMDSimulationUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
         )
+        
         return {
             "repeat_id": self._inputs["repeat_id"],
             "generation": self._inputs["generation"],
