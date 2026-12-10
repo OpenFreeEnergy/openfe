@@ -1,4 +1,4 @@
-name: "CI"
+name: "CI: including slow tests"
 on:
   push:
     branches:
@@ -137,7 +137,7 @@ jobs:
       - name: codecov-merge
         # we only want to upload a new report if it's an new commit being merged (not a scheduled run)
         if: ${{ github.repository == 'OpenFreeEnergy/openfe'
-                && github.event_name != 'schedule'
+             && github.event_name != 'schedule' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
