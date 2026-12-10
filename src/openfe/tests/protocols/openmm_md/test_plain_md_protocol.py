@@ -247,7 +247,7 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
         ],
         equil_steps_nvt=setup_results["equil_steps_nvt"] or 0,
         equil_steps_npt=setup_results["equil_steps_npt"],
-        solute_residues=setup_results["solute_residues"],
+        component_residues=setup_results["component_residues"],
         verbose=True,
         scratch_basepath=equil_path,
         shared_basepath=equil_path,
@@ -747,7 +747,7 @@ class TestRestrainedEquilibration:
 
     @staticmethod
     def _run_equilibration(
-        equil_unit, equilibration_input, path, solute_residues, minimization_spring_constant=None
+        equil_unit, equilibration_input, path, component_residues, minimization_spring_constant=None,
     ):
         """
         Run PlainMD equilibration with a restrained schedule, restraining the
@@ -786,7 +786,7 @@ class TestRestrainedEquilibration:
                 equilibration_inputs=[equilibration_input],
                 equil_steps_nvt=0,
                 equil_steps_npt=0,
-                solute_residues=solute_residues,
+                component_residues=component_residues,
                 verbose=True,
                 scratch_basepath=path,
                 shared_basepath=path,
@@ -818,7 +818,8 @@ class TestRestrainedEquilibration:
         # benzene's heavy atoms are its carbons
         restrained_atoms = PlainMDEquilibrationUnit._get_restrained_atoms(
             state_input=equilibration_input,
-            solute_residues=setup_results["solute_residues"],
+            component_residues=setup_results["component_residues"],
+            chemical_system=equil_unit.inputs["stateA"],
         )
 
         assert restrained_atoms == carbons
@@ -840,7 +841,7 @@ class TestRestrainedEquilibration:
                 equil_unit,
                 equilibration_input,
                 paths["equilibration"],
-                setup_results["solute_residues"],
+                setup_results["component_residues"],
                 minimization_spring_constant=minimization_spring_constant,
             )
 
@@ -937,7 +938,7 @@ class TestRestrainedEquilibration:
             equil_unit,
             equilibration_input,
             paths["equilibration"],
-            setup_results["solute_residues"],
+            setup_results["component_residues"],
             minimization_spring_constant=2 * K_RESTRAINT,
         )
 

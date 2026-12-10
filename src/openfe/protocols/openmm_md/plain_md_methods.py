@@ -22,6 +22,7 @@ from typing import Any, Iterable, Optional
 import gufe
 import mdtraj
 import numpy as np
+import numpy.typing as npt
 import openmm
 import openmm.unit as omm_unit
 from gufe import (
@@ -827,32 +828,25 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
     """
 
     @staticmethod
-    def _get_solute_residues(
+    def _get_component_residues(
         *,
-        topology: openmm.app.Topology,
-        comp_resids: dict,
-        protein_comp: ProteinComponent | None,
-        small_mols: list[SmallMoleculeComponent],
-    ) -> list[int]:
+        comp_resids: dict[gufe.Component, npt.NDArray],
+        chemical_system: ChemicalSystem,
+    ) -> dict[str, list[int]]:
         """
-        Get the residues of the solute: the small molecules and the protein.
+        Get the residue indices of each component, keyed by its label in the
+        ChemicalSystem.
 
-        Waters and ions inside the protein component (e.g. crystal waters, or
-        the solvent of a pre-solvated component) are left out: any residue of
-        the protein component with at most one heavy atom.
+        This is ``comp_resids`` in a form that can be serialized: labels
+        instead of Components as keys, and lists of ints instead of arrays.
+        Later units select atoms from it, e.g. to restrain them.
         """
-        residues = list(topology.residues())
-        solute = {int(r) for comp in small_mols for r in comp_resids[comp]}
-        if protein_comp is not None:
-            for r in comp_resids[protein_comp]:
-                heavy_atoms = [
-                    atom
-                    for atom in residues[r].atoms()
-                    if atom.element is not None and atom.element.atomic_number > 1
-                ]
-                if len(heavy_atoms) > 1:
-                    solute.add(int(r))
-        return sorted(solute)
+        labels = {component: label for label, component in
+                  chemical_system.components.items()}
+        return {
+            labels[component]: [int(r) for r in resids] for component, resids
+            in comp_resids.items()
+        }
 
     @staticmethod
     def _assign_partial_charges(
@@ -1059,11 +1053,9 @@ class PlainMDSetupUnit(PlainMDUnitMixin, gufe.ProtocolUnit):
             "equil_steps_nvt": equil_steps_nvt,
             "equil_steps_npt": equil_steps_npt,
             "prod_steps": prod_steps,
-            "solute_residues": self._get_solute_residues(
-                topology = stateA_topology,
-                comp_resids = comp_resids,
-                protein_comp = protein_comp,
-                small_mols = small_mols,
+            "component_residues": self._get_component_residues(
+                comp_resids=comp_resids,
+                chemical_system=stateA,
             ),
         }
         if dry:
@@ -1101,16 +1093,39 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     """Run PlainMD's restrained minimization and equilibration stages, see ``_get_stages``."""
 
     @staticmethod
-    def _get_restrained_atoms(*, state_input: EquilibrationInput, solute_residues: list[int]) -> list[int]:
+    def _get_restrained_atoms(
+        *,
+        state_input: EquilibrationInput,
+        component_residues: dict[str, list[int]],
+        chemical_system: ChemicalSystem,
+    ) -> list[int]:
         """The atoms to restrain in stages with positional restraints.
 
-        PlainMD restrains the heavy atoms of the solute (the protein and the
-+        small molecules), as found by the setup unit.
+        PlainMD restrains the heavy atoms of the small molecules and the
+        protein. Waters and ions inside the protein component (e.g. crystal
+        waters) are left out: any protein residue with at most one heavy atom.
+        Other components, such as the solvent, are not restrained.
         """
+        residues = list(state_input.topology.residues())
 
+        def n_heavy_atoms(residue_idx: int) -> int:
+            return sum(
+                1
+                for atom in residues[residue_idx].atoms()
+                if atom.element is not None and atom.element.atomic_number > 1
+            )
+
+        restrained_residues = []
+        for label, residue_idxs in component_residues.items():
+            component = chemical_system.components[label]
+            if isinstance(component, SmallMoleculeComponent):
+                restrained_residues += residue_idxs
+            elif isinstance(component, ProteinComponent):
+                restrained_residues += [r for r in residue_idxs if
+                                        n_heavy_atoms(r) > 1]
         return get_residue_heavy_atom_idxs(
             topology=state_input.topology,
-            residue_idxs = solute_residues,
+            residue_idxs=restrained_residues,
         )
 
     @staticmethod
@@ -1168,7 +1183,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             ],
             equil_steps_nvt=setup["equil_steps_nvt"] or 0,
             equil_steps_npt=setup["equil_steps_npt"],
-            solute_residues=setup["solute_residues"],
+            component_residues=setup["component_residues"],
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
         )
@@ -1234,7 +1249,7 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         verbose: bool,
         equil_steps_nvt: int | None = None,
         equil_steps_npt: int | None = None,
-        solute_residues: list[int] | None = None,
+        component_residues: dict[str, list[int]] | None = None,
         **state_kwargs: Any,
     ) -> dict[str, Any]:
         """Minimize, then run the stages from ``_get_stages``.
@@ -1255,8 +1270,8 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         if state_kwargs:
             raise TypeError(f"Unexpected equilibration arguments: {', '.join(state_kwargs)}")
 
-        if equil_steps_nvt is None or equil_steps_npt is None or solute_residues is None:
-            raise TypeError("equil_steps_nvt, equil_steps_npt and solute_residues must be provided")
+        if equil_steps_nvt is None or equil_steps_npt is None or component_residues is None:
+            raise TypeError("equil_steps_nvt, equil_steps_npt and component_residues must be provided")
         self._prepare(verbose, scratch_dir, output_dir)
 
         protocol_settings: PlainMDProtocolSettings = self._inputs["protocol"].settings
@@ -1272,7 +1287,9 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             minimization_spring_constant=minimization_spring_constant,
         )
         restrained_atoms = self._get_restrained_atoms(
-            state_input=state_input, solute_residues=solute_residues
+            state_input=state_input,
+            component_residues=component_residues,
+            chemical_system=self._inputs["stateA"],
         )
 
         if not restrained_atoms:

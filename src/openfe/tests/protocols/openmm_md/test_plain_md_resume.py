@@ -151,8 +151,30 @@ def test_default_schedule_without_nvt():
     assert [stage.reinitialize_velocities for stage in stages] == [True, True, False, False]
 
 
-def test_get_solute_residues():
-    """The small molecules and the protein, without the protein's waters and ions."""
+def test_get_component_residues(benzene_system):
+    ligand = benzene_system.components["ligand"]
+    solvent = benzene_system.components["solvent"]
+    comp_resids = {ligand: np.array([0]), solvent: np.array([1, 2, 3])}
+
+    component_residues = PlainMDSetupUnit._get_component_residues(
+        comp_resids=comp_resids,
+        chemical_system=benzene_system,
+    )
+    assert component_residues == {"ligand": [0], "solvent": [1, 2, 3]}
+    # plain ints, so the setup results serialise
+    assert all(type(r) is int for rs in component_residues.values() for r in rs)
+
+
+def test_get_restrained_atoms(T4_protein_component, benzene_modifications):
+    """The heavy atoms of the small molecules and the protein, without the
+    protein's waters and ions or the solvent."""
+    chemical_system = openfe.ChemicalSystem(
+        {
+            "protein": T4_protein_component,
+            "ligand": benzene_modifications["benzene"],
+            "solvent": openfe.SolventComponent(),
+        }
+    )
     topology = openmm.app.Topology()
     chain = topology.addChain()
     elements = {symbol: openmm.app.Element.getBySymbol(symbol) for symbol in "HCNO"}
@@ -160,29 +182,35 @@ def test_get_solute_residues():
 
     def add_residue(name, symbols):
         residue = topology.addResidue(name, chain)
-        for i, symbol in enumerate(symbols):
-            topology.addAtom(f"{symbol}{i}", elements[symbol], residue)
-        return residue.index
+        atoms = [
+            topology.addAtom(f"{symbol}{i}", elements[symbol], residue).index
+            for i, symbol in enumerate(symbols)
+        ]
+        return residue.index, atoms
 
-    ala = add_residue("ALA", ["N", "C", "C", "O", "C", "H"])
-    crystal_water = add_residue("HOH", ["O", "H", "H"])
-    ion = add_residue("NA", ["Na"])
-    ligand = add_residue("LIG", ["C", "C", "O", "H"])
-    solvent = add_residue("HOH", ["O", "H", "H"])
+    ala, ala_atoms = add_residue("ALA", ["N", "C", "C", "O", "C", "H"])
+    crystal_water, _ = add_residue("HOH", ["O", "H", "H"])
+    ion, _ = add_residue("NA", ["Na"])
+    ligand, ligand_atoms = add_residue("LIG", ["C", "C", "O", "H"])
+    solvent, _ = add_residue("HOH", ["O", "H", "H"])
 
-    protein, small_mol, solvent_comp = object(), object(), object()
-    comp_resids = {
-        protein: np.array([ala, crystal_water, ion]),
-        small_mol: np.array([ligand]),
-        solvent_comp: np.array([solvent]),
-    }
-    solute_residues = PlainMDSetupUnit._get_solute_residues(
+    state_input = EquilibrationInput(
+        index=0,
+        state=None,
+        system=openmm.System(),
+        positions=np.zeros((topology.getNumAtoms(), 3)) * openmm_unit.nanometer,
         topology=topology,
-        comp_resids=comp_resids,
-        protein_comp=protein,
-        small_mols=[small_mol],
     )
-    assert solute_residues == [ala, ligand]
+    restrained_atoms = PlainMDEquilibrationUnit._get_restrained_atoms(
+        state_input=state_input,
+        component_residues={
+            "protein": [ala, crystal_water, ion],
+            "ligand": [ligand],
+            "solvent": [solvent],
+        },
+        chemical_system=chemical_system,
+    )
+    assert sorted(restrained_atoms) == ala_atoms[:5] + ligand_atoms[:3]
 
 
 @pytest.mark.parametrize("step", [-1, 501, 625])
@@ -252,7 +280,7 @@ class TestPlainMDResume:
             ],
             equil_steps_nvt=setup_results["equil_steps_nvt"] or 0,
             equil_steps_npt=setup_results["equil_steps_npt"],
-            solute_residues=setup_results["solute_residues"],
+            component_residues=setup_results["component_residues"],
             scratch_basepath=equil_path,
             shared_basepath=equil_path,
         )
@@ -371,7 +399,7 @@ def test_resume_equilibration_from_npt_checkpoint(
         ],
         equil_steps_nvt=setup["equil_steps_nvt"] or 0,
         equil_steps_npt=setup["equil_steps_npt"],
-        solute_residues=setup["solute_residues"],
+        component_residues=setup["component_residues"],
         shared_basepath=equil_dir,
         scratch_basepath=equil_dir,
     )
