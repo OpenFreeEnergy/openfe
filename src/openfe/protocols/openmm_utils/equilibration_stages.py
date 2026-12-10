@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from openff.units import Quantity
+from openff.units import Quantity, unit
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,14 @@ class EquilibrationStage:
       The spring constant of the positional restraints during the stage, in
       units compatible with kilojoule/mole/nm**2. ``None`` means the stage
       is unrestrained.
+    start_temperature : openff.units.Quantity | None
+      If given, the stage heats linearly from this temperature to the
+      protocol temperature: it runs in ``heating_increments`` chunks, the
+      first at ``start_temperature`` and the last at the protocol
+      temperature. ``None`` runs the whole stage at the protocol temperature.
+    heating_increments : int
+      The number of chunks a heating stage runs in. Ignored without
+      ``start_temperature``.
     """
 
     name: str
@@ -44,10 +52,14 @@ class EquilibrationStage:
     barostat: bool
     reinitialize_velocities: bool
     restraint_spring_constant: Quantity | None = None
+    start_temperature: Quantity | None = None
+    heating_increments: int = 10
 
     def __post_init__(self):
         if self.steps < 0:
             raise ValueError(f"Stage {self.name!r} has a negative number of steps: {self.steps}")
+        if self.start_temperature is not None:
+            self._verify_start_temperature()
         k = self.restraint_spring_constant
         if k is None:
             return
@@ -74,6 +86,28 @@ class EquilibrationStage:
             raise ValueError(
                 f"Stage {self.name!r} restraint_spring_constant cannot be negative {k}"
             )
+
+    def _verify_start_temperature(self) -> None:
+        temperature = self.start_temperature
+        if not isinstance(temperature, Quantity) or not temperature.is_compatible_with("kelvin"):
+            errmsg = (
+                f"Stage {self.name!r} start_temperature must be a Quantity compatible "
+                f"with kelvin, got {temperature}"
+            )
+            raise ValueError(errmsg)
+        value = temperature.m_as("kelvin")
+        if np.ndim(value) != 0 or not np.isfinite(value) or value <= 0:
+            errmsg = (
+                f"Stage {self.name!r} start_temperature must be a finite, positive scalar, "
+                f"got {temperature}"
+            )
+            raise ValueError(errmsg)
+        if self.heating_increments < 2:
+            errmsg = (
+                f"Stage {self.name!r} needs at least 2 heating_increments to heat, "
+                f"got {self.heating_increments}"
+            )
+            raise ValueError(errmsg)
 
 
 @dataclass(frozen=True)
@@ -187,3 +221,52 @@ def get_positional_restraint_scale(
     if spring_constant is None:
         return 0.0
     return float(spring_constant.m_as(max_spring_constant.units) / max_spring_constant.m)
+
+def get_temperature_chunks(
+    *,
+    progress: StageProgress,
+    temperature: Quantity,
+) -> list[tuple[int, Quantity]]:
+    """
+    Split the remaining steps of a stage into chunks at constant temperature.
+
+    A stage without a ``start_temperature`` is one chunk at ``temperature``.
+    A heating stage is split into ``heating_increments`` chunks of (almost)
+    equal length, heated linearly from ``start_temperature`` in the first
+    chunk to ``temperature`` in the last. The chunk boundaries depend only on
+    the stage, so a stage resumed from a checkpoint continues at the
+    temperature of the chunk it stopped in.
+
+    Parameters
+    ----------
+    progress : StageProgress
+      How far the simulation has progressed through the stage.
+    temperature : openff.units.Quantity
+      The protocol temperature.
+
+    Returns
+    -------
+    list[tuple[int, openff.units.Quantity]]
+      The steps to run and their temperature, for each chunk that still has
+      steps to run, in order.
+    """
+    stage = progress.stage
+    if stage.start_temperature is None:
+        if progress.steps_remaining == 0:
+            return []
+        return [(progress.steps_remaining, temperature)]
+
+    n_chunks = stage.heating_increments
+    start_kelvin = stage.start_temperature.m_as("kelvin")
+    end_kelvin = temperature.m_as("kelvin")
+    chunks = []
+    for i in range(n_chunks):
+        chunk_start = i * stage.steps // n_chunks
+        chunk_end = (i + 1) * stage.steps // n_chunks
+        steps = chunk_end - max(chunk_start, progress.steps_completed)
+        if steps <= 0:
+            continue
+        fraction = i / (n_chunks - 1)
+        chunk_temperature = (start_kelvin + (end_kelvin - start_kelvin) * fraction) * unit.kelvin
+        chunks.append((steps, chunk_temperature))
+    return chunks

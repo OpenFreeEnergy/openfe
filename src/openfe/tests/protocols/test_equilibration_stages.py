@@ -9,6 +9,7 @@ from openfe.protocols.openmm_utils.equilibration_stages import (
     get_max_restraint_spring_constant,
     get_positional_restraint_scale,
     get_stage_progress,
+    get_temperature_chunks,
 )
 
 
@@ -120,3 +121,74 @@ def test_get_positional_restraint_scale(spring_constant, expected):
         max_spring_constant=5 * KCAL_A2,
     )
     assert restraint_scale == pytest.approx(expected)
+
+
+def _heating_stage(steps=105):
+    return EquilibrationStage(
+        name="heat",
+        steps=steps,
+        barostat=False,
+        reinitialize_velocities=True,
+        start_temperature=50 * unit.kelvin,
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs, errmsg",
+    [
+        pytest.param({"start_temperature": 50.0}, "compatible with kelvin", id="no units"),
+        pytest.param({"start_temperature": 0 * unit.kelvin}, "positive", id="zero"),
+        pytest.param({"start_temperature": np.nan * unit.kelvin}, "finite", id="nan"),
+        pytest.param(
+            {"start_temperature": 50 * unit.kelvin, "heating_increments": 1},
+            "at least 2 heating_increments",
+            id="one increment",
+        ),
+    ],
+)
+def test_invalid_heating(kwargs, errmsg):
+    with pytest.raises(ValueError, match=errmsg):
+        EquilibrationStage(
+            name="heat", steps=10, barostat=False, reinitialize_velocities=True, **kwargs
+        )
+
+
+def test_temperature_chunks_without_heating():
+    progress = get_stage_progress(stages=[_stage("NPT", 100)], current_step_count=40)[0]
+    chunks = get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin)
+    assert chunks == [(60, 300 * unit.kelvin)]
+
+
+def test_temperature_chunks_heating():
+    progress = get_stage_progress(stages=[_heating_stage()], current_step_count=0)[0]
+    chunks = get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin)
+
+    # 105 steps in 10 chunks of 10 or 11 steps, from 50 K to 300 K
+    assert len(chunks) == 10
+    assert sum(steps for steps, _ in chunks) == 105
+    assert {steps for steps, _ in chunks} == {10, 11}
+    temperatures = [temperature.m_as("kelvin") for _, temperature in chunks]
+    assert temperatures[0] == pytest.approx(50)
+    assert temperatures[-1] == pytest.approx(300)
+    assert np.diff(temperatures) == pytest.approx([250 / 9] * 9)
+
+
+def test_temperature_chunks_resume():
+    """Resuming part-way through a chunk continues at that chunk's temperature."""
+    stage = _heating_stage()
+    full = get_temperature_chunks(
+        progress=get_stage_progress(stages=[stage], current_step_count=0)[0],
+        temperature=300 * unit.kelvin,
+    )
+    # the fourth chunk covers steps 31 to 41, so step 37 leaves 5 of its steps
+    resumed = get_temperature_chunks(
+        progress=get_stage_progress(stages=[stage], current_step_count=37)[0],
+        temperature=300 * unit.kelvin,
+    )
+    assert resumed[0] == (42 - 37, full[3][1])
+    assert resumed[1:] == full[4:]
+
+
+def test_temperature_chunks_finished_stage():
+    progress = get_stage_progress(stages=[_heating_stage()], current_step_count=105)[0]
+    assert get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin) == []
