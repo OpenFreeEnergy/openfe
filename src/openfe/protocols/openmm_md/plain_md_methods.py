@@ -648,7 +648,6 @@ class PlainMDUnitMixin:
             current_step_count = simulation.context.getStepCount()
             equil_steps_nvt, equil_steps_npt, prod_steps, production_started = (
                 PlainMDUnitMixin._get_remaining_steps(
-                    # was PlainMDSimulationUnit
                     current_step_count=current_step_count,
                     equil_steps_nvt=equil_steps_nvt,
                     equil_steps_npt=equil_steps_npt,
@@ -666,7 +665,7 @@ class PlainMDUnitMixin:
             simulation.minimizeEnergy(maxIterations=simulation_settings.minimization_steps)
 
             if output_settings.minimized_structure:
-                PlainMDUnitMixin._save_pdb_subset(  # was PlainMDSimulationUnit
+                PlainMDUnitMixin._save_pdb_subset(
                     simulation,
                     output_settings,
                     shared_basepath / output_settings.minimized_structure,
@@ -693,7 +692,7 @@ class PlainMDUnitMixin:
                 output_path = shared_basepath / output_settings.equil_nvt_structure
             else:
                 output_path = None
-            PlainMDUnitMixin._run_dynamics(  # was PlainMDSimulationUnit
+            PlainMDUnitMixin._run_dynamics(  
                 simulation=simulation,
                 steps=equil_steps_nvt,
                 temperature=temperature,
@@ -717,7 +716,7 @@ class PlainMDUnitMixin:
             else:
                 output_path = None
 
-            PlainMDUnitMixin._run_dynamics(  # was PlainMDSimulationUnit
+            PlainMDUnitMixin._run_dynamics(
                 simulation=simulation,
                 steps=equil_steps_npt,
                 temperature=temperature,
@@ -774,7 +773,7 @@ class PlainMDUnitMixin:
                 )
             )
 
-        PlainMDUnitMixin._run_dynamics(  # was PlainMDSimulationUnit
+        PlainMDUnitMixin._run_dynamics(
             simulation=simulation,
             steps=prod_steps,
             temperature=temperature,
