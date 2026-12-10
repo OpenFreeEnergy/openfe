@@ -1,9 +1,4 @@
 # This code is part of OpenFE and is licensed under the MIT license.
-"""Minimal GUFE-facing infrastructure for protocol-specific equilibration units.
-
-This module deliberately does not define an equilibration schedule. Protocol
-subclasses interpret their upstream results and implement their scientific methods.
-"""
 
 from __future__ import annotations
 
@@ -20,24 +15,40 @@ from openmm import unit as omm_unit
 
 @dataclass(frozen=True)
 class EquilibrationInput:
-    """Inputs required to equilibrate a single thermodynamic state."""
+    """
+    Inputs required to equilibrate a single thermodynamic state.
+
+    Parameters
+    ----------
+    index : int
+      Index of the state, unique within one equilibration unit. Used to name
+      the state's output directory when there is more than one state, and to
+      tag its result.
+    state : Any
+      Protocol-specific description of the thermodynamic state, e.g. an
+      alchemical state for a λ window. ``None`` for PlainMD.
+    system : openmm.System
+      The System to equilibrate. Units that add forces work on a copy.
+    positions : openmm.unit.Quantity
+      Starting positions.
+    topology : openmm.app.Topology
+      Topology matching ``system``, used to select atoms and write PDB files.
+    """
 
     index: int
-    state: Any  # None for PlainMD; future protocols may provide alchemical states.
+    state: Any
     system: openmm.System
     positions: omm_unit.Quantity
     topology: app.Topology
 
 
 class BaseEquilibrationUnit(gufe.ProtocolUnit, ABC):
-    """Base class for protocol-specific equilibration units.
+    """
+    Base class for protocol-specific equilibration units.
 
-    Subclasses resolve the upstream results into equilibration
-    entries and implement the protocol-specific equilibration
-    procedure.
-
-    This class manages iteration, directory layout and collection
-    of equilibration results.
+    Subclasses turn their upstream results into a list of
+    :class:`EquilibrationInput` in ``_execute`` and pass it to ``run``, and
+    implement the equilibration of one state in ``_equilibrate_state``.
     """
 
     @abstractmethod
@@ -51,12 +62,7 @@ class BaseEquilibrationUnit(gufe.ProtocolUnit, ABC):
         verbose: bool,
         **state_kwargs: Any,
     ) -> dict[str, Any]:
-        """Equilibrate one state using protocol-specific physics and settings.
-
-        ``run()`` forwards protocol-specific keyword arguments to this hook.
-        Concrete subclasses should declare those arguments explicitly so
-        misspellings raise TypeError. The base adds the authoritative index.
-        """
+        """Equilibrate one thermodynamic state."""
 
     def _output_dir(
         self, *, state_input: EquilibrationInput, n_entries: int, basepath: Path
