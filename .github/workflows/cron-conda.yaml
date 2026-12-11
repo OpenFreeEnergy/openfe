@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     # At 04:38 UTC mon-fri
-    - cron: "0 4:38 * * 1-5"
+    - cron: "38 4 * * 1-5"
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
