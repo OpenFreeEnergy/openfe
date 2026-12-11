@@ -14,6 +14,7 @@ import logging
 import os
 import pathlib
 import subprocess
+from collections.abc import Iterable
 from itertools import chain
 from typing import Any
 
@@ -383,51 +384,133 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         return system, topology, alchem_resids
 
     @staticmethod
+    def _map_residue_indices(
+        resids: Iterable[int],
+        from_topology: openmm.app.Topology,
+        to_topology: openmm.app.Topology,
+        atom_map: dict[int, int],
+    ) -> list[int]:
+        """
+        Map residue indices between two topologies using an atom mapping.
+
+        Parameters
+        ----------
+        resids : Iterable[int]
+          Residue indices in ``from_topology``. Each residue must be fully
+          mapped.
+        from_topology : openmm.app.Topology
+        to_topology : openmm.app.Topology
+        atom_map : dict[int, int]
+          Mapping of atom indices from ``from_topology`` to ``to_topology``.
+
+        Returns
+        -------
+        list[int]
+          The corresponding residue indices in ``to_topology``.
+        """
+        from_residues = list(from_topology.residues())
+        to_atoms = list(to_topology.atoms())
+        return [
+            to_atoms[atom_map[next(from_residues[resid].atoms()).index]].residue.index
+            for resid in resids
+        ]
+
+    @staticmethod
     def _handle_net_charge(
         stateA_topology: openmm.app.Topology,
         stateA_positions: openmm.unit.Quantity,
         stateB_topology: openmm.app.Topology,
+        stateB_positions: openmm.unit.Quantity,
         stateB_system: openmm.System,
         charge_difference: int,
         system_mappings: dict[str, dict[int, int]],
         distance_cutoff: Quantity,
         forcefield: openmm.app.ForceField,
-    ) -> None:
+    ) -> list[int]:
         """
         Handle system net charge by adding an alchemical water.
+
+        The alchemical water must be further than ``distance_cutoff`` from
+        the solutes (including the alchemical molecule) of both end states.
 
         Parameters
         ----------
         stateA_topology : openmm.app.Topology
         stateA_positions : openmm.unit.Quantity
         stateB_topology : openmm.app.Topology
+        stateB_positions : openmm.unit.Quantity
         stateB_system : openmm.System
         charge_difference : int
         system_mappings : dict[str, dict[int, int]]
         distance_cutoff : Quantity
         forcefield: openmm.app.ForceField
+
+        Returns
+        -------
+        alchem_water_resids : list[int]
+          The residue indices of the alchemical waters. As the hybrid topology
+          retains the residues of state A, these are also the residue indices
+          of the waters in the hybrid topology.
         """
         # Base case, return if no net charge
         if charge_difference == 0:
-            return
+            return []
 
-        # Get the residue ids for waters to turn alchemical
-        alchem_water_resids = _rfe_utils.topologyhelpers.get_alchemical_waters(
+        # Waters far enough from the solutes of each end state
+        candidates_A = _rfe_utils.topologyhelpers.get_candidate_waters(
             topology=stateA_topology,
             positions=stateA_positions,
-            charge_difference=charge_difference,
             distance_cutoff=distance_cutoff,
+        )
+        candidates_B = _rfe_utils.topologyhelpers.get_candidate_waters(
+            topology=stateB_topology,
+            positions=stateB_positions,
+            distance_cutoff=distance_cutoff,
+        )
+
+        # State B residue indices are shifted relative to state A (the
+        # alchemical residue is removed & re-added), so map B -> A.
+        candidates_B_in_A = set(
+            HybridTopologySetupUnit._map_residue_indices(
+                resids=candidates_B,
+                from_topology=stateB_topology,
+                to_topology=stateA_topology,
+                atom_map=system_mappings["new_to_old_env_atom_map"],
+            )
+        )
+
+        # Sorted so that we reproducibly pick the same water(s)
+        valid_resids = sorted(set(candidates_A) & candidates_B_in_A)
+
+        if len(valid_resids) < abs(charge_difference):
+            errmsg = (
+                "There are not enough waters outside of a "
+                f"{distance_cutoff.to('nanometer')} distance of the system "
+                "solutes of both end states to be used as alchemical waters"
+            )
+            raise ValueError(errmsg)
+
+        alchem_water_resids = valid_resids[: abs(charge_difference)]
+
+        # The state B topology has different residue indices
+        stateB_water_resids = HybridTopologySetupUnit._map_residue_indices(
+            resids=alchem_water_resids,
+            from_topology=stateA_topology,
+            to_topology=stateB_topology,
+            atom_map=system_mappings["old_to_new_env_atom_map"],
         )
 
         # In-place modify state B alchemical waters to ions
         _rfe_utils.topologyhelpers.handle_alchemical_waters(
-            water_resids=alchem_water_resids,
+            water_resids=stateB_water_resids,
             topology=stateB_topology,
             system=stateB_system,
             system_mapping=system_mappings,
             charge_difference=charge_difference,
             forcefield=forcefield,
         )
+
+        return alchem_water_resids
 
     def _get_omm_objects(
         self,
@@ -446,6 +529,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         openmm.app.Topology,
         openmm.unit.Quantity,
         dict[str, dict[int, int]],
+        list[int],
     ]:
         """
         Get OpenMM objects for both end states A and B.
@@ -484,6 +568,8 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         system_mapping : dict[str, dict[int, int]]
           Dictionary of mappings defining the correspondence between
           the two state Systems.
+        alchem_water_resids : list[int]
+          Residue indices of the alchemical waters (empty if there are none).
         """
         if self.verbose:
             self.logger.info("Parameterizing systems")
@@ -543,22 +629,8 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             fix_constraints=True,
         )
 
-        # Net charge: add alchemical water if needed
-        # Must be done here as we in-place modify the particles of state B.
-        if settings["alchemical_settings"].explicit_charge_correction:
-            forcefield = states_inputs["A"]["generator"].forcefield
-            self._handle_net_charge(
-                stateA_topology=stateA_topology,
-                stateA_positions=stateA_positions,
-                stateB_topology=stateB_topology,
-                stateB_system=stateB_system,
-                charge_difference=mapping.get_alchemical_charge_difference(),
-                system_mappings=system_mappings,
-                distance_cutoff=settings["alchemical_settings"].explicit_charge_correction_cutoff,
-                forcefield=forcefield,
-            )
-
-        # Finally get the state B positions
+        # Get the state B positions, these are needed to select the
+        # alchemical water so must be done before handling the net charge.
         stateB_positions = _rfe_utils.topologyhelpers.set_and_check_new_positions(
             system_mappings,
             stateA_topology,
@@ -569,6 +641,23 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             ),
         )
 
+        # Net charge: add alchemical water if needed
+        # Must be done here as we in-place modify the particles of state B.
+        alchem_water_resids: list[int] = []
+        if settings["alchemical_settings"].explicit_charge_correction:
+            forcefield = states_inputs["A"]["generator"].forcefield
+            alchem_water_resids = self._handle_net_charge(
+                stateA_topology=stateA_topology,
+                stateA_positions=stateA_positions,
+                stateB_topology=stateB_topology,
+                stateB_positions=stateB_positions,
+                stateB_system=stateB_system,
+                charge_difference=mapping.get_alchemical_charge_difference(),
+                system_mappings=system_mappings,
+                distance_cutoff=settings["alchemical_settings"].explicit_charge_correction_cutoff,
+                forcefield=forcefield,
+            )
+
         return (
             stateA_system,
             stateA_topology,
@@ -577,6 +666,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             stateB_topology,
             stateB_positions,
             system_mappings,
+            alchem_water_resids,
         )
 
     @staticmethod
@@ -772,6 +862,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             stateB_topology,
             stateB_positions,
             system_mappings,
+            alchem_water_resids,
         ) = self._get_omm_objects(
             stateA=stateA,
             stateB=stateB,
@@ -819,6 +910,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             "pdb_structure": self.shared_basepath / settings["output_settings"].output_structure,
             "selection_indices": selection_indices,
             "alchemical_resnames": alchem_resnames,
+            "alchemical_water_residue_indices": alchem_water_resids,
         }
 
         if dry:
