@@ -2036,6 +2036,40 @@ def test_get_alchemical_waters_no_waters(
         )
 
 
+def test_get_alchemical_waters_whole_residues_only():
+    """
+    Make sure only waters with all atoms outside the cutoff can be chosen as alchemical waters.
+    """
+    topology = app.Topology()
+    chain = topology.addChain()
+
+    solute = topology.addResidue("LIG", chain)
+    topology.addAtom("C1", app.element.carbon, solute)
+
+    # Water residues, atoms are O, H1, H2
+    # (residue index 1) one hydrogen is inside the 0.8 nm cutoff
+    # (residue index 2) all atoms are outside the cutoff, further along x
+    water_positions = [
+        [[0.9, 0.0, 0.0], [0.7, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        [[2.0, 0.0, 0.0], [2.1, 0.0, 0.0], [2.0, 0.1, 0.0]],
+    ]
+    for _ in water_positions:
+        water = topology.addResidue("HOH", chain)
+        topology.addAtom("O", app.element.oxygen, water)
+        topology.addAtom("H1", app.element.hydrogen, water)
+        topology.addAtom("H2", app.element.hydrogen, water)
+
+    positions = np.array([[0.0, 0.0, 0.0]] + [p for water in water_positions for p in water])
+
+    chosen = topologyhelpers.get_alchemical_waters(
+        topology, positions, charge_difference=1, distance_cutoff=0.8 * unit.nanometer
+    )
+
+    assert chosen == [
+        2,
+    ]
+
+
 def test_handle_alchemwats_incorrect_count(
     benzene_solvent_openmm_system,
 ):

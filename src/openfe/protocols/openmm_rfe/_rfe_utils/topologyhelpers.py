@@ -316,16 +316,19 @@ def get_alchemical_waters(
     solute_atoms = [atom.index for atom in traj.topology.atoms
                     if atom.residue.name not in solvent_residue_names]
 
-    excluded_waters = mdt.compute_neighbors(
+    excluded_waters = set(mdt.compute_neighbors(
         traj, distance_cutoff.to(unit.nanometer).m,
         solute_atoms, haystack_indices=water_atoms,
         periodic=True,
-    )[0]
+    )[0])
+    water_atom_set = set(water_atoms)
 
-    solvent_indices = set([
-        atom.residue.index for atom in traj.topology.atoms
-        if (atom.index in water_atoms) and (atom.index not in excluded_waters)
-    ])
+    # A water is only a candidate if none of its atoms are near a solute
+    solvent_indices = sorted(
+        residue.index for residue in traj.topology.residues
+        if all(atom.index in water_atom_set for atom in residue.atoms)
+        and not any(atom.index in excluded_waters for atom in residue.atoms)
+    )
 
     if len(solvent_indices) < 1:
         errmsg = ("There are no waters outside of a "
@@ -335,7 +338,7 @@ def get_alchemical_waters(
 
     # unlike the original perses approach, we stick to the first water index
     # in order to make sure we somewhat reproducibily pick the same water
-    chosen_residues = list(solvent_indices)[:abs(charge_difference)]
+    chosen_residues = solvent_indices[:abs(charge_difference)]
 
     return chosen_residues
 
