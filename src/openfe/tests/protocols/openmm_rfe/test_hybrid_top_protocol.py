@@ -2244,7 +2244,6 @@ def test_dry_run_alchemwater_solvent(benzene_to_benzoic_mapping, solv_settings, 
         }
     )
     solv_settings.alchemical_settings.explicit_charge_correction = True
-    solv_settings.partial_charge_settings.partial_charge_method = "nagl"
     protocol = openmm_rfe.RelativeHybridTopologyProtocol(
         settings=solv_settings,
     )
@@ -2341,6 +2340,13 @@ def test_setup_complex_alchemwater_totcharge(
     assert len(htf._atom_classes["core_atoms"]) == core_atoms
     assert len(htf._atom_classes["unique_new_atoms"]) == new_uniq
     assert len(htf._atom_classes["unique_old_atoms"]) == old_uniq
+
+    if correction:
+        # check the intended alchemcial water residues were selected
+        water_resids = set(setup_results["alchemical_water_residue_indices"])
+        htop = htf.hybrid_topology
+        chosen_water = set([htop.atom(i).residue.index for i in sorted(htf._atom_classes["core_atoms"]) if htop.atom(i).residue.is_water])
+        assert water_resids == chosen_water
 
 
 def test_structural_analysis_error(tmp_path):
