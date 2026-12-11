@@ -2351,7 +2351,13 @@ def test_setup_complex_alchemwater_totcharge(
         # check the intended alchemcial water residues were selected
         water_resids = set(setup_results["alchemical_water_residue_indices"])
         htop = htf.hybrid_topology
-        chosen_water = set([htop.atom(i).residue.index for i in sorted(htf._atom_classes["core_atoms"]) if htop.atom(i).residue.is_water])
+        chosen_water = set(
+            [
+                htop.atom(i).residue.index
+                for i in sorted(htf._atom_classes["core_atoms"])
+                if htop.atom(i).residue.is_water
+            ]
+        )
         assert water_resids == chosen_water
 
 
