@@ -2065,7 +2065,9 @@ def test_get_alchemical_waters_whole_residues_only():
         topology, positions, charge_difference=1, distance_cutoff=0.8 * unit.nanometer
     )
 
-    assert chosen == [2, ]
+    assert chosen == [
+        2,
+    ]
 
 
 def test_handle_alchemwats_incorrect_count(
