@@ -16,7 +16,7 @@
 
 **Fixed:**
 
-* The co-alchemical water selection method now uses periodic distances to select candidate water molecules.
+* The co-alchemical water selection method now correctly uses periodic distances to select candidate water molecules.
 
 **Security:**
 
