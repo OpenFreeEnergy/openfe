@@ -1,20 +1,13 @@
-name: "CI"
+name: "CI: including slow tests"
 on:
-  pull_request:
-   # Skip CI if changed files only affect the following folders
-   # - docs: documentation changes don't need code validation
-   # See here for more details: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-excluding-paths
-    paths-ignore:
-      - "docs/**"
-      - "news/**"
-      - ".readthedocs.yaml"
-      - ".github/workflows/cpu-long-tests.yaml"
-      - ".github/workflows/gpu-integration-tests.yaml"
   push:
     branches:
       - main
+      - next/*
+      - feat/*
   schedule:
-    - cron: "0 4 * * *"
+    # 4:00 UTC monday - friday
+    - cron: "0 4 * * 1-5"
   workflow_dispatch:
   release:
     types:
@@ -136,30 +129,15 @@ jobs:
 
       - name: Run Tests
         env:
-          # Set the OFE_SLOW_TESTS to True if running a Cron job
-          OFE_SLOW_TESTS: ${{ fromJSON('{"false":"false","true":"true"}')[github.event_name != 'pull_request'] }}
+          OFE_SLOW_TESTS: "true"
           DUECREDIT_ENABLE: 'yes'
         run: |
           pytest -n auto -v --cov=openfe --cov=openfecli --cov-report=xml --durations=10
 
-      - name: codecov-pr
-        if: ${{ github.repository == 'OpenFreeEnergy/openfe'
-                && github.event_name == 'pull_request' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          file: coverage.xml
-          fail_ci_if_error: False
-          verbose: True
-          flags: fast-tests
-
       - name: codecov-merge
-        # we only want to upload a slow report if
-        # 1) it isn't a schedule run
-        # 2) it wasn't from a PR (we don't run slow tests on PRs)
+        # we only want to upload a new report if it's an new commit being merged (not a scheduled run)
         if: ${{ github.repository == 'OpenFreeEnergy/openfe'
-                && github.event_name != 'schedule'
-                && github.event_name != 'pull_request' }}
+             && github.event_name != 'schedule' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
