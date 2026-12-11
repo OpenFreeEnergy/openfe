@@ -2244,6 +2244,7 @@ def test_dry_run_alchemwater_solvent(benzene_to_benzoic_mapping, solv_settings, 
         }
     )
     solv_settings.alchemical_settings.explicit_charge_correction = True
+    solv_settings.partial_charge_settings.partial_charge_method = "nagl"
     protocol = openmm_rfe.RelativeHybridTopologyProtocol(
         settings=solv_settings,
     )
@@ -2264,6 +2265,12 @@ def test_dry_run_alchemwater_solvent(benzene_to_benzoic_mapping, solv_settings, 
     assert len(htf._atom_classes["core_atoms"]) == 14
     assert len(htf._atom_classes["unique_new_atoms"]) == 3
     assert len(htf._atom_classes["unique_old_atoms"]) == 1
+
+    # check the intended alchemcial water residues were selected
+    water_resids = set(results["alchemical_water_residue_indices"])
+    htop = htf.hybrid_topology
+    chosen_water = set([htop.atom(i).residue.index for i in sorted(htf._atom_classes["core_atoms"]) if htop.atom(i).residue.is_water])
+    assert water_resids == chosen_water
 
 
 @pytest.mark.slow

@@ -420,7 +420,6 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         stateA_topology: openmm.app.Topology,
         stateA_positions: openmm.unit.Quantity,
         stateB_topology: openmm.app.Topology,
-        stateB_positions: openmm.unit.Quantity,
         stateB_system: openmm.System,
         charge_difference: int,
         system_mappings: dict[str, dict[int, int]],
@@ -430,15 +429,11 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         """
         Handle system net charge by adding an alchemical water.
 
-        The alchemical water must be further than ``distance_cutoff`` from
-        the solutes (including the alchemical molecule) of both end states.
-
         Parameters
         ----------
         stateA_topology : openmm.app.Topology
         stateA_positions : openmm.unit.Quantity
         stateB_topology : openmm.app.Topology
-        stateB_positions : openmm.unit.Quantity
         stateB_system : openmm.System
         charge_difference : int
         system_mappings : dict[str, dict[int, int]]
@@ -456,43 +451,17 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         if charge_difference == 0:
             return []
 
-        # Waters far enough from the solutes of each end state
-        candidates_A = _rfe_utils.topologyhelpers.get_candidate_waters(
+        # Get the residue ids for waters to turn alchemical
+        alchem_water_resids = _rfe_utils.topologyhelpers.get_alchemical_waters(
             topology=stateA_topology,
             positions=stateA_positions,
-            distance_cutoff=distance_cutoff,
-        )
-        candidates_B = _rfe_utils.topologyhelpers.get_candidate_waters(
-            topology=stateB_topology,
-            positions=stateB_positions,
+            charge_difference=charge_difference,
             distance_cutoff=distance_cutoff,
         )
 
-        # State B residue indices are shifted relative to state A (the
-        # alchemical residue is removed & re-added), so map B -> A.
-        candidates_B_in_A = set(
-            HybridTopologySetupUnit._map_residue_indices(
-                resids=candidates_B,
-                from_topology=stateB_topology,
-                to_topology=stateA_topology,
-                atom_map=system_mappings["new_to_old_env_atom_map"],
-            )
-        )
-
-        # Sorted so that we reproducibly pick the same water(s)
-        valid_resids = sorted(set(candidates_A) & candidates_B_in_A)
-
-        if len(valid_resids) < abs(charge_difference):
-            errmsg = (
-                "There are not enough waters outside of a "
-                f"{distance_cutoff.to('nanometer')} distance of the system "
-                "solutes of both end states to be used as alchemical waters"
-            )
-            raise ValueError(errmsg)
-
-        alchem_water_resids = valid_resids[: abs(charge_difference)]
-
-        # The state B topology has different residue indices
+        # The state B topology has different residue indices as the
+        # alchemical residue is removed & re-added, so map A -> B.
+        # This must be done before the system mappings are modified.
         stateB_water_resids = HybridTopologySetupUnit._map_residue_indices(
             resids=alchem_water_resids,
             from_topology=stateA_topology,
@@ -629,18 +598,6 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             fix_constraints=True,
         )
 
-        # Get the state B positions, these are needed to select the
-        # alchemical water so must be done before handling the net charge.
-        stateB_positions = _rfe_utils.topologyhelpers.set_and_check_new_positions(
-            system_mappings,
-            stateA_topology,
-            stateB_topology,
-            old_positions=ensure_quantity(stateA_positions, "openmm"),
-            insert_positions=ensure_quantity(
-                small_mols[mapping.componentB].conformers[0], "openmm"
-            ),
-        )
-
         # Net charge: add alchemical water if needed
         # Must be done here as we in-place modify the particles of state B.
         alchem_water_resids: list[int] = []
@@ -650,13 +607,23 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
                 stateA_topology=stateA_topology,
                 stateA_positions=stateA_positions,
                 stateB_topology=stateB_topology,
-                stateB_positions=stateB_positions,
                 stateB_system=stateB_system,
                 charge_difference=mapping.get_alchemical_charge_difference(),
                 system_mappings=system_mappings,
                 distance_cutoff=settings["alchemical_settings"].explicit_charge_correction_cutoff,
                 forcefield=forcefield,
             )
+
+        # Finally get the state B positions
+        stateB_positions = _rfe_utils.topologyhelpers.set_and_check_new_positions(
+            system_mappings,
+            stateA_topology,
+            stateB_topology,
+            old_positions=ensure_quantity(stateA_positions, "openmm"),
+            insert_positions=ensure_quantity(
+                small_mols[mapping.componentB].conformers[0], "openmm"
+            ),
+        )
 
         return (
             stateA_system,

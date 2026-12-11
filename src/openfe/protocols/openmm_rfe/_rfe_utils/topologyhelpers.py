@@ -268,57 +268,6 @@ def handle_alchemical_waters(
                     nbf.setParticleParameters(idx, 0.0, sigma, epsilon)
 
 
-def get_candidate_waters(
-    topology: app.Topology,
-    positions: npt.NDArray,
-    distance_cutoff: Quantity = 0.8 * unit.nanometer,
-) -> list[int]:
-    """
-    Get the waters which are far enough from all solutes to be used as
-    alchemical waters.
-
-    Parameters
-    ----------
-    topology : openmm.app.Topology
-      The topology to search for waters.
-    positions : npt.NDArray
-      The coordinates of the atoms associated with the ``topology``.
-    distance_cutoff : openff.units.Quantity
-      The minimum distance away from the solutes from which an alchemical
-      water can be chosen.
-
-    Returns
-    -------
-    candidate_residues : list[int]
-      A sorted list of the residue indices of waters which have at least one
-      atom further than ``distance_cutoff`` from every solute atom.
-    """
-    if hasattr(positions, "value_in_unit"):
-        positions = positions.value_in_unit(omm_unit.nanometer)
-
-    traj = mdt.Trajectory(
-        np.asarray(positions)[np.newaxis, ...],
-        mdt.Topology.from_openmm(topology)
-    )
-
-    water_atoms = set(traj.topology.select("water"))
-    solvent_residue_names = list(_SOLVENT_TYPES)
-    solute_atoms = [atom.index for atom in traj.topology.atoms
-                    if atom.residue.name not in solvent_residue_names]
-
-    excluded_waters = set(mdt.compute_neighbors(
-        traj, distance_cutoff.to(unit.nanometer).m,
-        solute_atoms, haystack_indices=list(water_atoms),
-        periodic=True,
-    )[0])
-
-    # A water is a candidate if any of its atoms is not near a solute
-    return sorted({
-        atom.residue.index for atom in traj.topology.atoms
-        if (atom.index in water_atoms) and (atom.index not in excluded_waters)
-    })
-
-
 def get_alchemical_waters(
     topology: app.Topology,
     positions: npt.NDArray,
@@ -356,7 +305,27 @@ def get_alchemical_waters(
     if charge_difference == 0:
         return []
 
-    solvent_indices = get_candidate_waters(topology, positions, distance_cutoff)
+    # construct a new mdt trajectory
+    traj = mdt.Trajectory(
+        positions[np.newaxis, ...],
+        mdt.Topology.from_openmm(topology)
+    )
+
+    water_atoms = traj.topology.select("water")
+    solvent_residue_names = list(_SOLVENT_TYPES)
+    solute_atoms = [atom.index for atom in traj.topology.atoms
+                    if atom.residue.name not in solvent_residue_names]
+
+    excluded_waters = mdt.compute_neighbors(
+        traj, distance_cutoff.to(unit.nanometer).m,
+        solute_atoms, haystack_indices=water_atoms,
+        periodic=True,
+    )[0]
+
+    solvent_indices = set([
+        atom.residue.index for atom in traj.topology.atoms
+        if (atom.index in water_atoms) and (atom.index not in excluded_waters)
+    ])
 
     if len(solvent_indices) < 1:
         errmsg = ("There are no waters outside of a "
@@ -366,7 +335,9 @@ def get_alchemical_waters(
 
     # unlike the original perses approach, we stick to the first water index
     # in order to make sure we somewhat reproducibily pick the same water
-    return solvent_indices[:abs(charge_difference)]
+    chosen_residues = list(solvent_indices)[:abs(charge_difference)]
+
+    return chosen_residues
 
 
 def combined_topology(topology1: app.Topology,
