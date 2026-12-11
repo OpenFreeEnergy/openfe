@@ -26,6 +26,7 @@ LLMs or other AI-powered tools (beyond simple IDE use cases) were used in this c
 
 
 Manual Tests: these are slow so don't need to be run every commit, only before merging and when relevant changes are made (generally at reviewer-discretion). 
+* [ ] [CPU slow tests](https://github.com/OpenFreeEnergy/openfe/actions/workflows/ci_slow_tests.yaml): these tests will run when the PR is merged, but if you are adding any tests marked `slow` or making significant changes, please ensure these pass before merging.
 * [ ] [GPU integration tests](https://github.com/OpenFreeEnergy/openfe/actions/workflows/aws-gpu-integration-tests.yaml)
 * [ ] [example notebook testing](https://github.com/OpenFreeEnergy/openfe/actions/workflows/release-prep-examplenotebooks.yaml)
 * [ ] [packaging tests](https://github.com/OpenFreeEnergy/openfe/actions/workflows/cron-package-test.yaml): run this for any large feature PRs or PRs that add test data.
