@@ -1,0 +1,23 @@
+**Added:**
+
+* <news item>
+
+**Changed:**
+
+* <news item>
+
+**Deprecated:**
+
+* <news item>
+
+**Removed:**
+
+* <news item>
+
+**Fixed:**
+
+* The intended co-alchemcial water is now made alchemical in the ``RelativeHybridTopologyProtocol``, this was previously off by one in the residue index resulting in the wrong water being chosen (`PR #2408 <https://github.com/OpenFreeEnergy/openfe/pull/2408>`_).
+
+**Security:**
+
+* <news item>
