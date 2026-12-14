@@ -17,6 +17,7 @@ autodoc-pydantic = ">=2.1"
 exorcist = "*"
 gitpython = "*"
 libsass = "*"
+mock = "*"
 myst-parser = "*"
 nbsphinx = "*"
 nbsphinx-link = "*"
@@ -25,10 +26,13 @@ openff-toolkit-base = ">=0.17.0"
 openff-units = "==0.3.1"
 openmm = "~=8.4"
 packaging = "*"
+pillow = "*"
 pip = ">=26.2.2"  # security incident https://discuss.python.org/t/information-for-python-users-regarding-emudhra-emsign-ca-certificate-security-incident/109576
 plugcli = ">=0.2.1"
-python = "==3.13"
 pydantic = "~=2.13.0"
+python = "==3.13"
+setuptools = ">=77.0.3"  # build time dep
+setuptools-scm = ">=8"  # build time dep
 sphinx = "==7.2.6"  # TODO: debug "duplicate object" warning with later versions
 sphinx-autobuild = "*"  # TODO: make optional
 sphinx-click = "*"
@@ -36,8 +40,6 @@ sphinx-design = "*"
 sphinx-toolbox = "*"
 threadpoolctl = "*"
 tqdm = "*"
-mock = "*"
-pillow = "*"
 
 [environments.docs.pypi-dependencies]
 gufe = { git = "https://github.com/OpenFreeEnergy/gufe", rev = "main" }
@@ -45,8 +47,8 @@ ofe-sphinx-theme = { git = "https://github.com/OpenFreeEnergy/ofe-sphinx-theme",
 kartograf = { git = "https://github.com/OpenFreeEnergy/kartograf", rev = "main" }
 konnektor = { git = "https://github.com/OpenFreeEnergy/konnektor", rev = "main" }
 lomap2 = { git = "https://github.com/OpenFreeEnergy/lomap", rev = "main" }
-openfe = { path = ".", editable = true }
 
 [environments.docs.tasks]
-docs-build = { cmd = "sphinx-build -T -b html . _build/html", cwd = "docs" , description = "Build docs as html with sphinx."}
-docs-autobuild = { cmd = "sphinx-autobuild -T -b html . _build/html", cwd = "docs", description = "Serve auto-updating docs with sphinx-autodoc."}
+docs-install = { cmd = "python -m pip install --no-deps -e .", description = "Install OpenFE without resolving dependencies." }
+docs-build = { cmd = "sphinx-build -T -b html . _build/html", cwd = "docs", depends-on = ["docs-install"], description = "Build docs as html with sphinx." }
+docs-autobuild = { cmd = "sphinx-autobuild -T -b html . _build/html", cwd = "docs", depends-on = ["docs-install"], description = "Serve auto-updating docs with sphinx-autodoc." }
