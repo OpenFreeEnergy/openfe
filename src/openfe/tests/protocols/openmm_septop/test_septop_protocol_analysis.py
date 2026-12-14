@@ -58,13 +58,13 @@ def septop_solvent_data(septop_structural_results_dir):
 @pytest.fixture(scope="session")
 def septop_complex_restraint_inputs(septop_complex_data):
     d = septop_complex_data
-    setup_outputs = {
-        "restraint_geometry_A": d["geometry_A"].model_dump(),
-        "restraint_geometry_B": d["geometry_B"].model_dump(),
+    restraint_geometries = {
+        "restraint_geometry_A": d["geometry_A"],
+        "restraint_geometry_B": d["geometry_B"],
     }
 
     return SepTopComplexAnalysisUnit()._get_restraint_inputs(
-        setup_outputs=setup_outputs,
+        restraint_geometries=restraint_geometries,
         selection_indices=d["selection_indices"],
     )
 
@@ -188,16 +188,16 @@ class TestBoreschRestraintHelpers:
             phi_A0=-90.0 * offunit.degree,
             phi_B0=120.0 * offunit.degree,
             phi_C0=-45.0 * offunit.degree,
-        ).model_dump()
+        )
 
     def test_get_restraint_inputs(self):
-        setup_outputs = {
-            "restraint_geometry_A": self._geometry([50, 40, 30], [10, 20, 0]),
-            "restraint_geometry_B": self._geometry([0, 10, 20], [30, 40, 50]),
+        restraint_geometries = {
+            "ligand_A": self._geometry([50, 40, 30], [10, 20, 0]),
+            "ligand_B": self._geometry([0, 10, 20], [30, 40, 50]),
         }
 
         indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
-            setup_outputs=setup_outputs,
+            restraint_geometries=restraint_geometries,
             selection_indices=np.array([0, 10, 20, 30, 40, 50]),
         )
 
@@ -207,29 +207,25 @@ class TestBoreschRestraintHelpers:
 
     def test_get_restraint_inputs_no_geometry(self):
         indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
-            setup_outputs={},
+            restraint_geometries={"ligand_A": None, "ligand_B": None},
             selection_indices=np.array([0, 10, 20, 30, 40, 50]),
         )
 
         assert indices == {}
         assert reference_values == {}
 
-    def test_get_restraint_inputs_missing_atoms_warns(self, caplog):
-        setup_outputs = {
+    def test_get_restraint_inputs_missing_atoms_raises(self):
+        restraint_geometries = {
             # Atom 60 is not in the output selection
-            "restraint_geometry_A": self._geometry([0, 10, 20], [30, 40, 60]),
-            "restraint_geometry_B": self._geometry([0, 10, 20], [30, 40, 50]),
+            "ligand_A": self._geometry([0, 10, 20], [30, 40, 60]),
+            "ligand_B": self._geometry([0, 10, 20], [30, 40, 50]),
         }
 
-        with caplog.at_level(logging.WARNING):
-            indices, reference_values = SepTopComplexAnalysisUnit()._get_restraint_inputs(
-                setup_outputs=setup_outputs,
+        with pytest.raises(ValueError, match="not in the trajectory output selection"):
+            SepTopComplexAnalysisUnit()._get_restraint_inputs(
+                restraint_geometries=restraint_geometries,
                 selection_indices=np.array([0, 10, 20, 30, 40, 50]),
             )
-
-        assert set(indices) == {"ligand_B"}
-        assert set(reference_values) == {"ligand_B"}
-        assert "Skipping Boresch restraint analysis for ligand A" in caplog.text
 
     @pytest.mark.parametrize(
         "label, expected_windows",

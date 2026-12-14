@@ -1622,7 +1622,9 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         }
 
     @staticmethod
-    def _get_boresch_plot_windows(label: str) -> tuple[list[int], list[str]]:
+    def _get_boresch_plot_windows(
+        label: Literal["ligand_A", "ligand_B"],
+    ) -> tuple[list[int], list[str]]:
         """
         Get the lambda windows to plot for a ligand's Boresch restraint and
         their legend labels.
@@ -1641,21 +1643,17 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
 
     def _get_restraint_inputs(
         self,
-        setup_outputs: dict[str, Any],
-        selection_indices: np.ndarray,
+        restraint_geometries: dict[str, BoreschRestraintGeometry | None],
+        selection_indices: npt.NDArray,
     ) -> tuple[dict[str, list[int]], dict[str, dict[str, float]]]:
         """
         Get the Boresch restraint atom indices in the subsampled system and the
         restraint equilibrium values for each ligand with a restraint geometry.
 
-        Ligands whose restraint atoms are not all in the trajectory output
-        selection are skipped with a warning.
-
         Returns
         -------
         restraint_atom_indices : dict[str, list[int]]
-          Restraint atom indices in the subsampled system, keyed by ligand
-          label (``ligand_A``, ``ligand_B``).
+          Restraint atom indices in the subsampled system, keyed by ligand label.
         restraint_reference_values : dict[str, dict[str, float]]
           Restraint equilibrium values, keyed by ligand label and restraint
           quantity.
@@ -1663,28 +1661,15 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         restraint_atom_indices: dict[str, list[int]] = {}
         restraint_reference_values: dict[str, dict[str, float]] = {}
 
-        for ligand in ("A", "B"):
-            geom = setup_outputs.get(f"restraint_geometry_{ligand}")
-            if geom is None:
+        for label, geometry in restraint_geometries.items():
+            if geometry is None:
                 continue
 
-            geometry = BoreschRestraintGeometry.model_validate(geom)
-
-            try:
-                indices = self._translate_to_subsampled_indices(
-                    full_system_indices=[*geometry.host_atoms, *geometry.guest_atoms],
-                    selection_indices=selection_indices,
-                )
-            except ValueError as e:
-                self.logger.warning(
-                    "Skipping Boresch restraint analysis for ligand %s: %s",
-                    ligand,
-                    e,
-                )
-                continue
-
-            restraint_atom_indices[f"ligand_{ligand}"] = indices
-            restraint_reference_values[f"ligand_{ligand}"] = self._get_boresch_reference_values(
+            restraint_atom_indices[label] = self._translate_to_subsampled_indices(
+                full_system_indices=[*geometry.host_atoms, *geometry.guest_atoms],
+                selection_indices=selection_indices,
+            )
+            restraint_reference_values[label] = self._get_boresch_reference_values(
                 geometry=geometry
             )
 
@@ -1700,9 +1685,9 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
         protein_selection: str,
-        restraint_atom_indices_A: list[int] | None,
-        restraint_atom_indices_B: list[int] | None,
-        restraint_reference_values: dict[str, dict[str, float]] | None,
+        selection_indices: npt.NDArray,
+        restraint_geometry_A: BoreschRestraintGeometry | None,
+        restraint_geometry_B: BoreschRestraintGeometry | None,
         skip: int | None,
         dry: bool,
     ) -> dict[str, str | pathlib.Path]:
@@ -1730,19 +1715,13 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
           MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations in the complex phase.
           Ignored for the solvent phase.
-        restraint_atom_indices_A : list[int] | None
-          Indices of the six Boresch restraint atoms for ligand A in the
-          subsampled system, ordered as host atoms (H0, H1, H2) followed by
-          guest atoms (G0, G1, G2). If ``None``, no restraint analysis is
-          performed for ligand A. Ignored for the solvent phase.
-        restraint_atom_indices_B : list[int] | None
-          As ``restraint_atom_indices_A``, but for ligand B. Ignored for the solvent phase.
-        restraint_reference_values : dict[str, dict[str, float]] | None
-          Boresch restraint values keyed by ligand label
-          (``ligand_A``, ``ligand_B``) and restraint quantity.
-          Distances are in angstroms and angles are in radians.
-          If ``None``, no reference lines are plotted.
-          Ignored for the solvent phase.
+        selection_indices : npt.NDArray
+          Full-system index of each atom in the subsampled system.
+        restraint_geometry_A : BoreschRestraintGeometry | None
+          Boresch restraint geometry of ligand A, in full-system indices.
+          Complex phase only.
+        restraint_geometry_B : BoreschRestraintGeometry | None
+          As ``restraint_geometry_A``, but for ligand B.
         skip : int | None
           Frame stride for structural analysis. If ``None``, a stride is
           chosen such that approximately (max.) 500 frames are analyzed per state.
@@ -1767,6 +1746,14 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
             return {"structural_analysis_error": errmsg}
 
         try:
+            restraint_atom_indices, restraint_reference_values = self._get_restraint_inputs(
+                restraint_geometries={
+                    "ligand_A": restraint_geometry_A,
+                    "ligand_B": restraint_geometry_B,
+                },
+                selection_indices=selection_indices,
+            )
+
             with nc.Dataset(trj_file) as ds:
                 n_frames = len(range(0, ds.dimensions["iteration"].size, ds.PositionInterval))
 
@@ -1784,8 +1771,8 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
                     rdmol_A=rdmol_A,
                     rdmol_B=rdmol_B,
                     protein_selection=protein_selection,
-                    restraint_atom_indices_A=restraint_atom_indices_A,
-                    restraint_atom_indices_B=restraint_atom_indices_B,
+                    restraint_atom_indices_A=restraint_atom_indices.get("ligand_A"),
+                    restraint_atom_indices_B=restraint_atom_indices.get("ligand_B"),
                 )
 
             npz_data: dict[str, np.ndarray] = {}
@@ -1822,12 +1809,13 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
                     fig = plotting.plot_ligand_COM_drift(time_ps, values)
                     fig.savefig(output_directory / f"{label}_COM_drift.png")
                     plt.close(fig)
+
                 if values := data.get(f"{label}_restraints"):
                     windows, window_labels = self._get_boresch_plot_windows(label)
                     fig = plotting.plot_boresch_restraint(
                         time_ps,
                         values,
-                        reference_values=(restraint_reference_values or {}).get(label),
+                        reference_values=restraint_reference_values.get(label),
                         windows=windows,
                         window_labels=window_labels,
                     )
@@ -1846,9 +1834,9 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         ligand_B_indices: list[int],
         smc_A: SmallMoleculeComponent,
         smc_B: SmallMoleculeComponent,
-        restraint_atom_indices_A: list[int] | None = None,
-        restraint_atom_indices_B: list[int] | None = None,
-        restraint_reference_values: dict[str, dict[str, float]] | None = None,
+        selection_indices: npt.NDArray,
+        restraint_geometry_A: BoreschRestraintGeometry | None = None,
+        restraint_geometry_B: BoreschRestraintGeometry | None = None,
         dry: bool = False,
         verbose: bool = True,
         scratch_basepath: pathlib.Path | None = None,
@@ -1872,17 +1860,13 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
           SmallMoleculeComponent for ligand A.
         smc_B : SmallMoleculeComponent
           SmallMoleculeComponent for ligand B.
-        restraint_atom_indices_A : list[int] | None
-          Indices of the Boresch restraint atoms for ligand A in the
-          subsampled system (host atoms then guest atoms). Complex phase only.
-        restraint_atom_indices_B : list[int] | None
-          As above, for ligand B.
-        restraint_reference_values : dict[str, dict[str, float]] | None
-          Boresch restraint values keyed by ligand label
-          (``ligand_A``, ``ligand_B``) and restraint quantity.
-          Distances are in angstroms and angles are in radians.
-          If ``None``, no reference lines are plotted.
-          Ignored for the solvent phase.
+        selection_indices : npt.NDArray
+          Full-system index of each atom in the subsampled system.
+        restraint_geometry_A : BoreschRestraintGeometry | None
+          Boresch restraint geometry of ligand A, in full-system indices.
+          Complex phase only.
+        restraint_geometry_B : BoreschRestraintGeometry | None
+          As ``restraint_geometry_A``, but for ligand B.
         dry : bool
           Do a dry run of the calculation, creating all necessary hybrid
           system components (topology, system, sampler, etc...) but without
@@ -1935,9 +1919,9 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
             rdmol_A=smc_A.to_rdkit(),
             rdmol_B=smc_B.to_rdkit(),
             protein_selection=analysis_settings.protein_selection,
-            restraint_atom_indices_A=restraint_atom_indices_A,
-            restraint_atom_indices_B=restraint_atom_indices_B,
-            restraint_reference_values=restraint_reference_values,
+            selection_indices=selection_indices,
+            restraint_geometry_A=restraint_geometry_A,
+            restraint_geometry_B=restraint_geometry_B,
             skip=analysis_settings.skip,
             dry=dry,
         )
@@ -1975,13 +1959,16 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         ligand_A_indices = np.where(np.isin(selection_indices, ligand_A_full_indices))[0].tolist()
         ligand_B_indices = np.where(np.isin(selection_indices, ligand_B_full_indices))[0].tolist()
 
-        restraint_atom_indices: dict[str, list[int]] = {}
-        restraint_reference_values: dict[str, dict[str, float]] = {}
         if self.simtype == "complex":
-            restraint_atom_indices, restraint_reference_values = self._get_restraint_inputs(
-                setup_outputs=setup.outputs,
-                selection_indices=selection_indices,
+            restraint_geometry_A = BoreschRestraintGeometry.model_validate(
+                setup.outputs["restraint_geometry_A"]
             )
+            restraint_geometry_B = BoreschRestraintGeometry.model_validate(
+                setup.outputs["restraint_geometry_B"]
+            )
+        else:
+            restraint_geometry_A = None
+            restraint_geometry_B = None
 
         outputs = self.run(
             trajectory=trajectory,
@@ -1991,9 +1978,9 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
             ligand_B_indices=ligand_B_indices,
             smc_A=smc_A,
             smc_B=smc_B,
-            restraint_atom_indices_A=restraint_atom_indices.get("ligand_A"),
-            restraint_atom_indices_B=restraint_atom_indices.get("ligand_B"),
-            restraint_reference_values=restraint_reference_values,
+            selection_indices=selection_indices,
+            restraint_geometry_A=restraint_geometry_A,
+            restraint_geometry_B=restraint_geometry_B,
             scratch_basepath=ctx.scratch,
             shared_basepath=ctx.shared,
         )
