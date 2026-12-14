@@ -2307,7 +2307,7 @@ def test_dry_run_alchemwater_solvent(benzene_to_benzoic_mapping, solv_settings, 
     assert len(htf._atom_classes["unique_new_atoms"]) == 3
     assert len(htf._atom_classes["unique_old_atoms"]) == 1
 
-    # check the intended alchemcial water residues were selected
+    # check the intended alchemical water residues were selected
     water_resids = set(results["alchemical_water_residue_indices"])
     htop = htf.hybrid_topology
     chosen_water = set(
@@ -2390,7 +2390,7 @@ def test_setup_complex_alchemwater_totcharge(
     assert len(htf._atom_classes["unique_old_atoms"]) == old_uniq
 
     if correction:
-        # check the intended alchemcial water residues were selected
+        # check the intended alchemical water residues were selected
         water_resids = set(setup_results["alchemical_water_residue_indices"])
         htop = htf.hybrid_topology
         chosen_water = set(
