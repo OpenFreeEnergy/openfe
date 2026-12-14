@@ -154,7 +154,6 @@ def _test_worker_sigterm(conn, warehouse_path, taskdb_path):
 
 
 def test_worker_raises_when_sigterm(tmp_path):
-    """TODO: this is incomplete, so far only kills a process, doesn't capture correctly."""
     warehouse_path = tmp_path / "warehouse"
     warehouse_path.mkdir()
     taskdb_path = tmp_path / "tasks.db"
