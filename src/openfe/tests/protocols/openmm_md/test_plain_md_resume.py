@@ -102,11 +102,11 @@ def test_check_restart(vacuum_protocol_settings, plain_md_checkpoint_path):
 @pytest.mark.parametrize(
     "step, remaining",
     [
-        (0, (250, 100, 100, 100)),
-        (125, (125, 100, 100, 100)),  # partial NVT
-        (250, (0, 100, 100, 100)),  # exactly at NVT/NPT boundary
-        (400, (0, 0, 50, 100)),  # partial second NPT stage
-        (550, (0, 0, 0, 0)),  # equilibration complete
+        (0, (250, 200, 100)),
+        (125, (125, 200, 100)),  # partial NVT
+        (250, (0, 200, 100)),  # exactly at NVT/NPT boundary
+        (400, (0, 50, 100)),  # partial restrained NPT
+        (550, (0, 0, 0)),  # equilibration complete
     ],
 )
 def test_remaining_equilibration_steps(step, remaining):
@@ -124,31 +124,28 @@ def test_default_schedule():
     k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
     stages = PlainMDEquilibrationUnit._get_stages(equil_steps_nvt=250, equil_steps_npt=250)
 
-    assert [stage.name for stage in stages] == [
-        "NVT",
-        "NPT restrained",
-        "NPT weakly restrained",
-        "NPT",
-    ]
-    assert [stage.steps for stage in stages] == [250, 83, 83, 84]
-    assert [stage.barostat for stage in stages] == [False, True, True, True]
-    assert [stage.restraint_spring_constant for stage in stages] == [
-        5 * k_unit,
+    assert [stage.name for stage in stages] == ["NVT", "NPT restrained", "NPT"]
+    # the restrained NPT stage gets two thirds of the NPT steps
+    assert [stage.steps for stage in stages] == [250, 166, 84]
+    assert [stage.barostat for stage in stages] == [False, True, True]
+    assert [stage.restraint_spring_constant for stage in stages] == [5 * k_unit, 0.5 * k_unit, None]
+    assert [stage.final_restraint_spring_constant for stage in stages] == [
         1 * k_unit,
         0.2 * k_unit,
         None,
     ]
-    assert stages[0].start_temperature == 50 * unit.kelvin
-    assert all(stage.start_temperature is None for stage in stages[1:])
+    assert [stage.start_temperature for stage in stages] == [50 * unit.kelvin, None, None]
     # velocities are drawn once, then carried through the stages
-    assert [stage.reinitialize_velocities for stage in stages] == [True, False, False, False]
+    assert [stage.reinitialize_velocities for stage in stages] == [True, False, False]
     assert PlainMDEquilibrationUnit._get_minimization_restraint_spring_constant() == 5 * k_unit
+    tolerance = PlainMDEquilibrationUnit._get_minimization_tolerance()
+    assert tolerance == 0.1 * unit.kilocalorie_per_mole / unit.angstrom
 
 
 def test_default_schedule_without_nvt():
-    """Without NVT, the first NPT stage draws the velocities."""
+    """Without NVT, the restrained NPT stage draws the velocities."""
     stages = PlainMDEquilibrationUnit._get_stages(equil_steps_nvt=0, equil_steps_npt=250)
-    assert [stage.reinitialize_velocities for stage in stages] == [True, True, False, False]
+    assert [stage.reinitialize_velocities for stage in stages] == [True, True, False]
 
 
 def test_get_component_residues(benzene_system):
@@ -233,7 +230,7 @@ def test_remaining_equilibration_without_nvt():
         ),
         current_step_count=150,
     )
-    assert tuple(p.steps_remaining for p in progress) == (0, 0, 50, 100)
+    assert tuple(p.steps_remaining for p in progress) == (0, 50, 100)
 
 
 @pytest.mark.skipif(
@@ -409,9 +406,9 @@ def test_resume_equilibration_from_npt_checkpoint(
     assert "Restarting simulation from checkpoint state" in caplog.text
     assert "Minimizing systems" not in caplog.text
     assert "Running NVT equilibration" not in caplog.text
-    assert "Running NPT restrained equilibration" not in caplog.text
-    # NPT's 250 steps are split 83/83/84, so step 375 is 42 steps into the second stage
-    assert "Running NPT weakly restrained equilibration for 41 steps" in caplog.text
+    # NPT's 250 steps are split 166/84, so step 375 is 125 steps into the
+    # restrained stage
+    assert "Running NPT restrained equilibration for 41 steps" in caplog.text
     assert "Running NPT equilibration for 84 steps" in caplog.text
     assert state["equilibration_end_step"] == 500
     assert state["equilibrated_state"].is_file()

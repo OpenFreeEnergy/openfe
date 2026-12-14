@@ -6,10 +6,11 @@ from openff.units import unit
 
 from openfe.protocols.openmm_utils.equilibration_stages import (
     EquilibrationStage,
+    StageChunk,
     get_max_restraint_spring_constant,
     get_positional_restraint_scale,
+    get_stage_chunks,
     get_stage_progress,
-    get_temperature_chunks,
 )
 
 
@@ -123,13 +124,14 @@ def test_get_positional_restraint_scale(spring_constant, expected):
     assert restraint_scale == pytest.approx(expected)
 
 
-def _heating_stage(steps=105):
+def _heating_stage(**kwargs):
     return EquilibrationStage(
         name="heat",
-        steps=steps,
+        steps=105,
         barostat=False,
         reinitialize_velocities=True,
         start_temperature=50 * unit.kelvin,
+        **kwargs,
     )
 
 
@@ -140,55 +142,128 @@ def _heating_stage(steps=105):
         pytest.param({"start_temperature": 0 * unit.kelvin}, "positive", id="zero"),
         pytest.param({"start_temperature": np.nan * unit.kelvin}, "finite", id="nan"),
         pytest.param(
-            {"start_temperature": 50 * unit.kelvin, "heating_increments": 1},
-            "at least 2 heating_increments",
+            {"start_temperature": 50 * unit.kelvin, "n_increments": 1},
+            "at least 2 n_increments",
             id="one increment",
+        ),
+        pytest.param(
+            {"final_restraint_spring_constant": 1 * KCAL_A2},
+            "no restraint_spring_constant to start from",
+            id="ramp without a start",
+        ),
+        pytest.param(
+            {
+                "restraint_spring_constant": 5 * KCAL_A2,
+                "final_restraint_spring_constant": -1 * KCAL_A2,
+            },
+            "final_restraint_spring_constant cannot be negative",
+            id="negative final",
         ),
     ],
 )
-def test_invalid_heating(kwargs, errmsg):
+def test_invalid_chunked_stage(kwargs, errmsg):
     with pytest.raises(ValueError, match=errmsg):
         EquilibrationStage(
             name="heat", steps=10, barostat=False, reinitialize_velocities=True, **kwargs
         )
 
 
-def test_temperature_chunks_without_heating():
-    progress = get_stage_progress(stages=[_stage("NPT", 100)], current_step_count=40)[0]
-    chunks = get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin)
-    assert chunks == [(60, 300 * unit.kelvin)]
+def _chunks(stage, current_step_count=0):
+    progress = get_stage_progress(stages=[stage], current_step_count=current_step_count)[0]
+    return get_stage_chunks(progress=progress, temperature=300 * unit.kelvin)
 
 
-def test_temperature_chunks_heating():
-    progress = get_stage_progress(stages=[_heating_stage()], current_step_count=0)[0]
-    chunks = get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin)
+def test_stage_chunks_constant_stage():
+    stage = EquilibrationStage(
+        name="NPT",
+        steps=100,
+        barostat=True,
+        reinitialize_velocities=False,
+        restraint_spring_constant=1 * KCAL_A2,
+    )
+    assert _chunks(stage, current_step_count=40) == [
+        StageChunk(steps=60, temperature=300 * unit.kelvin, restraint_spring_constant=1 * KCAL_A2)
+    ]
+
+
+def test_stage_chunks_heating():
+    chunks = _chunks(_heating_stage())
 
     # 105 steps in 10 chunks of 10 or 11 steps, from 50 K to 300 K
     assert len(chunks) == 10
-    assert sum(steps for steps, _ in chunks) == 105
-    assert {steps for steps, _ in chunks} == {10, 11}
-    temperatures = [temperature.m_as("kelvin") for _, temperature in chunks]
+    assert sum(chunk.steps for chunk in chunks) == 105
+    assert {chunk.steps for chunk in chunks} == {10, 11}
+    temperatures = [chunk.temperature.m_as("kelvin") for chunk in chunks]
     assert temperatures[0] == pytest.approx(50)
     assert temperatures[-1] == pytest.approx(300)
     assert np.diff(temperatures) == pytest.approx([250 / 9] * 9)
+    assert all(chunk.restraint_spring_constant is None for chunk in chunks)
 
 
-def test_temperature_chunks_resume():
-    """Resuming part-way through a chunk continues at that chunk's temperature."""
-    stage = _heating_stage()
-    full = get_temperature_chunks(
-        progress=get_stage_progress(stages=[stage], current_step_count=0)[0],
-        temperature=300 * unit.kelvin,
+def test_stage_chunks_restraint_ramp():
+    """A restraint ramp, at constant temperature, in the units it was given in."""
+    stage = EquilibrationStage(
+        name="NPT",
+        steps=100,
+        barostat=True,
+        reinitialize_velocities=False,
+        restraint_spring_constant=0.5 * KCAL_A2,
+        # given in other units: 0.2 kcal/mol/A**2
+        final_restraint_spring_constant=20 * unit.kilocalorie_per_mole / unit.nanometer**2,
     )
+    chunks = _chunks(stage)
+
+    assert len(chunks) == 10
+    assert all(chunk.temperature == 300 * unit.kelvin for chunk in chunks)
+    spring_constants = [chunk.restraint_spring_constant for chunk in chunks]
+    assert all(k.units == KCAL_A2 for k in spring_constants)
+    assert spring_constants[0].m == pytest.approx(0.5)
+    assert spring_constants[-1].m == pytest.approx(0.2)
+    assert np.diff([k.m for k in spring_constants]) == pytest.approx([-0.3 / 9] * 9)
+
+
+def test_stage_chunks_heating_and_ramp():
+    chunks = _chunks(
+        _heating_stage(
+            restraint_spring_constant=5 * KCAL_A2,
+            final_restraint_spring_constant=1 * KCAL_A2,
+        )
+    )
+    # the first chunk is cold and stiff, the last at temperature and weak
+    assert chunks[0].temperature.m_as("kelvin") == pytest.approx(50)
+    assert chunks[0].restraint_spring_constant.m == pytest.approx(5)
+    assert chunks[-1].temperature.m_as("kelvin") == pytest.approx(300)
+    assert chunks[-1].restraint_spring_constant.m == pytest.approx(1)
+
+
+def test_stage_chunks_resume():
+    """Resuming part-way through a chunk continues with that chunk."""
+    stage = _heating_stage(
+        restraint_spring_constant=5 * KCAL_A2,
+        final_restraint_spring_constant=1 * KCAL_A2,
+    )
+    full = _chunks(stage)
     # the fourth chunk covers steps 31 to 41, so step 37 leaves 5 of its steps
-    resumed = get_temperature_chunks(
-        progress=get_stage_progress(stages=[stage], current_step_count=37)[0],
-        temperature=300 * unit.kelvin,
+    resumed = _chunks(stage, current_step_count=37)
+    assert resumed[0] == StageChunk(
+        steps=42 - 37,
+        temperature=full[3].temperature,
+        restraint_spring_constant=full[3].restraint_spring_constant,
     )
-    assert resumed[0] == (42 - 37, full[3][1])
     assert resumed[1:] == full[4:]
 
 
-def test_temperature_chunks_finished_stage():
-    progress = get_stage_progress(stages=[_heating_stage()], current_step_count=105)[0]
-    assert get_temperature_chunks(progress=progress, temperature=300 * unit.kelvin) == []
+def test_stage_chunks_finished_stage():
+    assert _chunks(_heating_stage(), current_step_count=105) == []
+
+
+def test_max_restraint_spring_constant_counts_ramps():
+    stage = EquilibrationStage(
+        name="NPT",
+        steps=10,
+        barostat=True,
+        reinitialize_velocities=False,
+        restraint_spring_constant=1 * KCAL_A2,
+        final_restraint_spring_constant=3 * KCAL_A2,
+    )
+    assert get_max_restraint_spring_constant(stages=[stage]) == 3 * KCAL_A2
