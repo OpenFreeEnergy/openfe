@@ -1516,29 +1516,6 @@ class TestOFFPartialCharge:
             assert not results
 
 
-@pytest.mark.slow
-@pytest.mark.skipif(
-    not os.path.exists(POOCH_CACHE) and not HAS_INTERNET,
-    reason="Internet seems to be unavailable and test data is not cached locally.",
-)
-def test_forward_backwards_failure(simulation_nc):
-    # TODO check if we can remove this test, it seems redundant with `test_forward_and_reverse_none_on_final_fraction_failure`
-    rep = multistate.multistatereporter.MultiStateReporter(simulation_nc, open_mode="r")
-    ana = multistate_analysis.MultistateEquilFEAnalysis(
-        rep,
-        sampling_method="repex",
-        result_units=unit.kilocalorie_per_mole,
-    )
-
-    with mock.patch(
-        "openfe.protocols.openmm_utils.multistate_analysis.MultistateEquilFEAnalysis._get_free_energy",
-        side_effect=ParameterError,
-    ):
-        ret = ana.get_forward_and_reverse_analysis()
-
-    assert ret is None
-
-
 def test_get_metadata_inconsistent_warns(caplog):
     mol = OFFMol.from_smiles("CC")
     _set_offmol_metadata(mol, "residue_name", "LIG")
