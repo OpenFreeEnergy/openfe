@@ -16,7 +16,7 @@
 
 **Fixed:**
 
-* Fixed get_aromatic_rings() to correctly merge fused aromatic systems, preventing failures during automatic Boresch restraint selection (PR #2259).
+* The co-alchemical water selection method now correctly uses periodic distances to select candidate water molecules.
 
 **Security:**
 

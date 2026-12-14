@@ -1519,7 +1519,7 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         ligand_B_indices: list[int],
         rdmol_A: Chem.Mol,
         rdmol_B: Chem.Mol,
-        protein_selection: str | None,
+        protein_selection: str,
     ) -> tuple[dict[str, list[np.ndarray]], np.ndarray | None]:
         """
         Analyze a trajectory.
@@ -1540,7 +1540,7 @@ class BaseSepTopAnalysisUnit(gufe.ProtocolUnit, SepTopUnitMixin):
           RDKit molecule for ligand A, used for symmetry-corrected RMSD.
         rdmol_B : Chem.Mol
           RDKit molecule for ligand B, used for symmetry-corrected RMSD.
-        protein_selection : str | None
+        protein_selection : str
           Optional MDAnalysis selection string for the protein atoms used for
           alignment and RMSD calculations.
 

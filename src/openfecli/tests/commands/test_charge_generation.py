@@ -12,7 +12,6 @@ from rdkit import Chem
 
 from openfe.protocols.openmm_utils.charge_generation import (
     HAS_NAGL,
-    HAS_OPENEYE,
 )
 from openfecli.commands.generate_partial_charges import charge_molecules
 
@@ -137,9 +136,6 @@ def test_charge_molecules_overwrite(
     not HAS_NAGL,
     reason="needs NAGL",
 )
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
-)
 def test_charge_settings(
     benzene_modifications_filepath, tmp_path, caplog, yaml_nagl_settings, ncores
 ):
@@ -225,9 +221,6 @@ def test_charge_molecules_missing_force_fields(methane, tmp_path):
 @pytest.mark.skipif(
     not HAS_NAGL,
     reason="needs NAGL",
-)
-@pytest.mark.skipif(
-    HAS_OPENEYE, reason="cannot use NAGL with rdkit backend when OpenEye is installed"
 )
 def test_charge_molecules_from_forcefield(methane, tmp_path):
     # make sure we can use forcefield charges if we specify a forcefield
