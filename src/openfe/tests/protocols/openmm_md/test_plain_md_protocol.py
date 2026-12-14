@@ -278,18 +278,17 @@ def test_run_logger_output(benzene_vacuum_system, vac_settings, tmp_path, caplog
     k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
     assert "Minimizing systems" in messages
     assert f"Minimization positional restraints: {5 * k_unit} (scale=1)" in messages
-    # NVT heats from 50 K in 10 chunks of 25 steps
+    # NVT heats from 50 K in 10 chunks of 25 steps, as K goes from 5 to 1
     assert "Running NVT equilibration for 250 steps" in messages
-    assert f"NVT positional restraints: {5 * k_unit} (scale=1)" in messages
-    assert "NVT: 25 steps at 50.00 kelvin" in messages
-    assert "NVT: 25 steps at 298.15 kelvin" in messages
-    # NPT splits its 250 steps into thirds, releasing the restraints
-    assert "Running NPT restrained equilibration for 83 steps" in messages
-    assert f"NPT restrained positional restraints: {1 * k_unit} (scale=0.2)" in messages
-    assert "Running NPT weakly restrained equilibration for 83 steps" in messages
-    assert f"NPT weakly restrained positional restraints: {0.2 * k_unit} (scale=0.04)" in messages
+    assert _chunk_message("NVT", 25, 5 * k_unit, 1, temperature=50 * unit.kelvin) in messages
+    assert _chunk_message("NVT", 25, 1 * k_unit, 0.2) in messages
+    # two thirds of NPT (166 steps, chunks of 16 or 17) take K from 0.5 to 0.2
+    assert "Running NPT restrained equilibration for 166 steps" in messages
+    assert _chunk_message("NPT restrained", 16, 0.5 * k_unit, 0.1) in messages
+    assert _chunk_message("NPT restrained", 17, 0.2 * k_unit, 0.04) in messages
+    # the last third is unrestrained, in one go
     assert "Running NPT equilibration for 84 steps" in messages
-    assert "NPT positional restraints: None (scale=0)" in messages
+    assert _chunk_message("NPT", 84, None, 0) in messages
     assert "Running production phase for 250 steps" in messages
 
 
@@ -702,6 +701,14 @@ def test_unit_tagging(benzene_system, tmp_path):
 
 K_RESTRAINT = 100 * unit.kilocalorie_per_mole / unit.angstrom**2
 
+def _chunk_message(name, steps, spring_constant, scale, temperature=298.15 * unit.kelvin):
+    """The log line for a chunk of an equilibration stage."""
+    k_text = f"{spring_constant:.3g}" if spring_constant is not None else "none"
+    return (
+        f"{name}: {steps} steps at {temperature:.2f}, "
+        f"positional restraints {k_text} (scale={scale:.3g})"
+    )
+
 
 class TestRestrainedEquilibration:
     """PlainMD equilibration with a patched, positionally restrained schedule."""
@@ -856,13 +863,13 @@ class TestRestrainedEquilibration:
             f"Minimization positional restraints: {minimization_spring_constant} "
             f"(scale={minimization_scale:g})"
         ) in messages
-        assert f"restrained positional restraints: {K_RESTRAINT} (scale={restrained_scale:g})" in (
-            messages
-        )
+        assert _chunk_message("restrained", 250, K_RESTRAINT,
+                              restrained_scale) in messages
         assert (
-            f"half restrained positional restraints: {K_RESTRAINT / 2} "
-            f"(scale={half_restrained_scale:g})"
-        ) in messages
+                _chunk_message("half restrained", 250, K_RESTRAINT / 2,
+                               half_restrained_scale)
+                in messages
+        )
 
         # the last equilibration checkpoint (step 500) holds the second stage's scale
         checkpoint = self._checkpoint_state(paths["equilibration"] / "checkpoint.xml")
@@ -951,7 +958,7 @@ class TestRestrainedEquilibration:
         assert "Minimizing systems" not in messages
         assert not any(m.startswith("Running restrained equilibration") for m in messages)
         assert "Running half restrained equilibration for 125 steps" in messages
-        assert f"half restrained positional restraints: {K_RESTRAINT / 2} (scale=0.25)" in messages
+        assert _chunk_message("half restrained", 125, K_RESTRAINT / 2, 0.25) in messages
         assert equilibrated["equilibration_end_step"] == 500
         checkpoint = self._checkpoint_state(paths["equilibration"] / "checkpoint.xml")
         assert checkpoint.getParameters()["positional_restraint_scale"] == pytest.approx(0.25)

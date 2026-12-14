@@ -68,8 +68,8 @@ from openfe.protocols.openmm_utils.equilibration_stages import (
     StageProgress,
     get_max_restraint_spring_constant,
     get_positional_restraint_scale,
+    get_stage_chunks,
     get_stage_progress,
-    get_temperature_chunks,
 )
 from openfe.protocols.openmm_utils.offmolecule_utils import (
     _get_offmol_metadata,
@@ -188,8 +188,8 @@ class PlainMDProtocol(gufe.Protocol):
             engine_settings=OpenMMEngineSettings(),
             integrator_settings=IntegratorSettings(),
             simulation_settings=MDSimulationSettings(
-                equilibration_length_nvt=0.1 * unit.nanosecond,
-                equilibration_length=1.0 * unit.nanosecond,
+                equilibration_length_nvt=0.5 * unit.nanosecond,
+                equilibration_length=2.0 * unit.nanosecond,
                 production_length=5.0 * unit.nanosecond,
             ),
             output_settings=MDOutputSettings(checkpoint_storage_filename="checkpoint.xml"),
@@ -486,52 +486,6 @@ class PlainMDUnitMixin:
         else:
             # In the NVT equilibration phase
             return nvt_end - current_step_count, equil_steps_npt, prod_steps, False
-
-    @staticmethod
-    def _run_stage(
-        *,
-        simulation: openmm.app.Simulation,
-        progress: StageProgress,
-        temperature: KelvinQuantity,
-        barostat_frequency: Quantity,
-        output_settings: MDOutputSettings,
-        output_path: pathlib.Path | None,
-        verbose: bool,
-    ) -> None:
-        """Run the remaining steps of one equilibration stage.
-
-        Velocities are drawn only if the stage asks for it and starts in this
-        run; resuming part-way through a stage keeps the checkpoint velocities.
-
-        A heating stage runs in chunks, setting the integrator temperature
-        before each one; other stages run at ``temperature`` in one go.
-        """
-        stage = progress.stage
-        if progress.steps_remaining == 0:
-            return
-
-        if verbose:
-            logger.info(f"Running {stage.name} equilibration for {progress.steps_remaining} steps")
-
-        chunks = get_temperature_chunks(progress=progress, temperature=temperature)
-
-        for i, (steps, chunk_temperature) in enumerate(chunks):
-            simulation.integrator.setTemperature(to_openmm(chunk_temperature))
-
-            if verbose and stage.start_temperature is not None:
-                logger.info(f"{stage.name}: {steps} steps at {chunk_temperature:.2f}")
-            PlainMDUnitMixin._run_dynamics(
-                simulation=simulation,
-                steps=steps,
-                temperature=chunk_temperature,
-                barostat_frequency=barostat_frequency if stage.barostat else 0 * unit.timestep,
-                output_settings=output_settings,
-                verbose=verbose,
-                output_path=output_path if i == len(chunks) - 1 else None,
-                reinitialize_velocities=(
-                    i == 0 and stage.reinitialize_velocities and progress.steps_completed == 0
-                ),
-            )
 
     @staticmethod
     def _create_simulation(
@@ -1160,6 +1114,11 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
         return 5 * (unit.kilocalorie_per_mole / unit.angstrom**2)
 
     @staticmethod
+    def _get_minimization_tolerance() -> Quantity:
+        """The root-mean-square force at which minimization stops."""
+        return 0.1 * unit.kilocalorie_per_mole / unit.angstrom
+
+    @staticmethod
     def _reinitialize_velocities_for_production(stages: list[EquilibrationStage]) -> bool:
         """Whether production should draw new velocities.
 
@@ -1220,41 +1179,36 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
     def _get_stages(*, equil_steps_nvt: int, equil_steps_npt: int) -> list[EquilibrationStage]:
         """PlainMD's schedule, with positional restraints on the solute heavy atoms.
 
-        Spring constants are K in E = (K/2) d**2:
+        Spring constants are K in E = (K/2) d**2, in kcal/mol/A**2:
 
-        1. NVT, heating from 50 K to the protocol temperature, K = 5 kcal/mol/A**2
-           (``equil_steps_nvt`` steps).
-        2. NPT, K = 1 kcal/mol/A**2.
-        3. NPT, K = 0.2 kcal/mol/A**2.
-        4. NPT, unrestrained.
+        1. NVT (``equil_steps_nvt`` steps): heating from 50 K to the protocol
+           temperature, while K goes from 5 to 1.
+        2. NPT (two thirds of ``equil_steps_npt``): K goes from 0.5 to 0.2.
+        3. NPT (the remaining third): unrestrained.
 
-        The three NPT stages split ``equil_steps_npt`` into (almost) equal
-        thirds. Minimization uses K = 5 kcal/mol/A**2, see
+        Minimization uses K = 5, see
         ``_get_minimization_restraint_spring_constant``. Velocities are drawn
         at the start of the first stage that runs and carried through the rest.
         """
         k_unit = unit.kilocalorie_per_mole / unit.angstrom**2
-        npt_steps = [
-            equil_steps_npt // 3,
-            equil_steps_npt // 3,
-            equil_steps_npt - 2 * (equil_steps_npt // 3),
-        ]
+        npt_restrained_steps = 2 * equil_steps_npt // 3
         schedule = [
-            ("NVT", equil_steps_nvt, False, 5 * k_unit, 50 * unit.kelvin),
-            ("NPT restrained", npt_steps[0], True, 1 * k_unit, None),
-            ("NPT weakly restrained", npt_steps[1], True, 0.2 * k_unit, None),
-            ("NPT", npt_steps[2], True, None, None),
+            # name, steps, barostat, (start, final) spring constant, start temperature
+            ("NVT", equil_steps_nvt, False, (5 * k_unit, 1 * k_unit), 50 * unit.kelvin),
+            ("NPT restrained", npt_restrained_steps, True, (0.5 * k_unit, 0.2 * k_unit), None),
+            ("NPT", equil_steps_npt - npt_restrained_steps, True, (None, None), None),
         ]
         stages = []
         velocities_drawn = False
-        for name, steps, barostat, spring_constant, start_temperature in schedule:
+        for name, steps, barostat, (k_start, k_final), start_temperature in schedule:
             stages.append(
                 EquilibrationStage(
                     name=name,
                     steps=steps,
                     barostat=barostat,
                     reinitialize_velocities=not velocities_drawn,
-                    restraint_spring_constant=spring_constant,
+                    restraint_spring_constant=k_start,
+                    final_restraint_spring_constant=k_final,
                     start_temperature=start_temperature,
                 )
             )
@@ -1362,17 +1316,16 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
                         )
                 if verbose:
                     logger.info("Minimizing systems")
-                simulation.minimizeEnergy(maxIterations=sim_settings.minimization_steps)
+                simulation.minimizeEnergy(
+                    tolerance=to_openmm(self._get_minimization_tolerance()),
+                    maxIterations=sim_settings.minimization_steps,
+                )
                 if output_settings.minimized_structure:
                     self._save_pdb_subset(
                         simulation,
                         output_settings,
                         output_dir / output_settings.minimized_structure,
                     )
-            stages = self._get_stages(
-                equil_steps_nvt=equil_steps_nvt,
-                equil_steps_npt=equil_steps_npt,
-            )
             stage_progress = get_stage_progress(
                 stages=stages,
                 current_step_count=simulation.context.getStepCount(),
@@ -1404,31 +1357,57 @@ class PlainMDEquilibrationUnit(PlainMDUnitMixin, BaseEquilibrationUnit):
             stage_pdbs = {"NVT": nvt_path, "NPT": npt_path}
 
             for progress in stage_progress:
+                stage = progress.stage
                 if progress.steps_remaining == 0:
                     continue
-                if max_restraint_spring_constant is not None:
-                    restraint_scale = get_positional_restraint_scale(
-                        spring_constant=progress.stage.restraint_spring_constant,
-                        max_spring_constant=max_restraint_spring_constant,
+                if verbose:
+                    logger.info(
+                        f"Running {stage.name} equilibration for {progress.steps_remaining} steps"
                     )
-                    set_positional_restraint_scale(
-                        context=simulation.context,
-                        scale=restraint_scale,
-                    )
-                    if verbose:
-                        logger.info(
-                            f"{progress.stage.name} positional restraints: "
-                            f"{progress.stage.restraint_spring_constant} (scale={restraint_scale:g})"
-                        )
-                self._run_stage(
-                    simulation=simulation,
-                    progress=progress,
-                    temperature=thermo_settings.temperature,
-                    barostat_frequency=integrator_settings.barostat_frequency,
-                    output_settings=output_settings,
-                    output_path=stage_pdbs.get(progress.stage.name),
-                    verbose=verbose,
+                chunks = get_stage_chunks(
+                    progress=progress, temperature=thermo_settings.temperature
                 )
+                for i, chunk in enumerate(chunks):
+                    # The Hamiltonian of each chunk (temperature and restraint
+                    # strength) is set here; _run_dynamics only runs the dynamics.
+                    simulation.integrator.setTemperature(
+                        to_openmm(chunk.temperature))
+                    message = f"{stage.name}: {chunk.steps} steps at {chunk.temperature:.2f}"
+                    if max_restraint_spring_constant is not None:
+                        restraint_scale = get_positional_restraint_scale(
+                            spring_constant=chunk.restraint_spring_constant,
+                            max_spring_constant=max_restraint_spring_constant,
+                        )
+                        set_positional_restraint_scale(
+                            context=simulation.context,
+                            scale=restraint_scale,
+                        )
+                        k = chunk.restraint_spring_constant
+                        k_text = f"{k:.3g}" if k is not None else "none"
+                        message += f", positional restraints {k_text} (scale={restraint_scale:.3g})"
+                    if verbose:
+                        logger.info(message)
+                    self._run_dynamics(
+                        simulation=simulation,
+                        steps=chunk.steps,
+                        temperature=chunk.temperature,
+                        barostat_frequency=(
+                            integrator_settings.barostat_frequency
+                            if stage.barostat
+                            else 0 * unit.timestep
+                        ),
+                        output_settings=output_settings,
+                        verbose=verbose,
+                        output_path=(stage_pdbs.get(stage.name) if i == len(chunks) - 1 else None),
+                        # Velocities are drawn only at the start of a stage
+                        # that starts in this run and asks for them; resuming
+                        # part-way through a stage keeps the checkpoint velocities.
+                        reinitialize_velocities=(
+                                i == 0
+                                and stage.reinitialize_velocities
+                                and progress.steps_completed == 0
+                        ),
+                    )
 
             state_path = output_dir / "equilibrated_state.xml"
             # Save the State without the restraint parameter for production
