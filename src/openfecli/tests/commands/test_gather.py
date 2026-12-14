@@ -20,6 +20,7 @@ from openfecli.data._registry import (
     POOCH_CACHE,
     zenodo_abfe_data,
     zenodo_cmet_data,
+    zenodo_legacy_from_warehouse,
     zenodo_rbfe_parallel_data,
     zenodo_rbfe_serial_data,
     zenodo_septop_data,
@@ -469,6 +470,11 @@ ZENODO_SEPTOP_DATA = pooch.create(
     base_url=zenodo_septop_data["base_url"],
     registry={zenodo_septop_data["fname"]: zenodo_septop_data["known_hash"]},
 )
+ZENODO_LEGACY_DATA = pooch.create(
+    path=POOCH_CACHE,
+    base_url=zenodo_legacy_from_warehouse["base_url"],
+    registry={zenodo_legacy_from_warehouse["fname"]: zenodo_legacy_from_warehouse["known_hash"]},
+)
 
 
 @pytest.fixture
@@ -476,6 +482,17 @@ def abfe_result_dir() -> pathlib.Path:
     """for pre-PR #1776 backwards compatability"""
     ZENODO_ABFE_DATA.fetch("abfe_results.zip", processor=pooch.Unzip())
     result_dir = pathlib.Path(POOCH_CACHE) / "abfe_results.zip.unzip/abfe_results/"
+    return result_dir
+
+
+@pytest.fixture
+def legacy_results_from_warehouse() -> pathlib.Path:
+    """ """
+    ZENODO_LEGACY_DATA.fetch("legacy_results_warehouse_p38_abfe.tar.gz", processor=pooch.Untar())
+    result_dir = (
+        pathlib.Path(POOCH_CACHE)
+        / "legacy_results_warehouse_p38_abfe.tar.gz.untar/legacy_results_warehouse_p38_abfe"
+    )
     return result_dir
 
 
@@ -505,6 +522,16 @@ class TestGatherABFE:
         assert_click_success(cli_result)
         assert "WARNING! Gathering of ABFE results" in cli_result.stderr
 
+        file_regression.check(cli_result.stdout, extension=".tsv")
+
+    @pytest.mark.parametrize("report", ["raw", "dg"])
+    def test_abfe_triplicate_per_json(self, legacy_results_from_warehouse, report, file_regression):
+        results_dir = str(legacy_results_from_warehouse)
+        args = ["--report", report]
+        runner = CliRunner()
+        cli_result = runner.invoke(gather_abfe, [results_dir] + args + ["--tsv"])
+        assert_click_success(cli_result)
+        assert "WARNING! Gathering of ABFE results" in cli_result.stderr
         file_regression.check(cli_result.stdout, extension=".tsv")
 
 
