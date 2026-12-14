@@ -40,7 +40,8 @@ class AbsoluteProtocolResultMixin:
         if any(
             len(pur_list) > 2
             for pur_list in itertools.chain(
-                self.data[self.bound_state].values(), self.data[self.unbound_state].values()
+                self.data.get(self.bound_state, {}).values(),  # type: ignore[attr-defined]
+                self.data.get(self.unbound_state, {}).values(),  # type: ignore[attr-defined]
             )
         ):
             raise NotImplementedError("Can't stitch together results yet")
@@ -296,7 +297,6 @@ class AbsoluteProtocolResultMixin:
                 indices[key].append(pus[0].outputs["selection_indices"])
 
         return indices
-
 
     def get_individual_estimates(self) -> dict[str, list[tuple[Quantity, Quantity]]]:
         """
