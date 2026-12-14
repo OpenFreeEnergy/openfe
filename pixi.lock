@@ -4833,8 +4833,8 @@ packages:
   size: 1587439
   timestamp: 1765215107045
 - conda: https://conda.anaconda.org/conda-forge/noarch/openfe-analysis-0.7.0-pyhc364b38_0.conda
-  sha256: ead5095c08102c343d5bcb15c30fc6a0accf1303980b2c1bfb513da0294543f4
-  md5: eea62bcc22a687e9cc23f5c1b988f70c
+  sha256: add311dccd35cfe794f16c010fd57701a5cddd2f4ae498dd1edca69d159b2c3f
+  md5: 67228a3756755d854782a7d774d665f7
   depends:
   - mdanalysis >=2.8.0
   - matplotlib-base
