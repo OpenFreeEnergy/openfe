@@ -199,7 +199,7 @@ class MultistateEquilFEAnalysis:
             mbar, self.analyzer.kT, self.units
         )
         # Gather the overlap matrix
-        self._overlap_matrix = mbar.compute_overlap()
+        self._overlap_matrix = self.get_overlap_matrix(mbar)
 
         # forward and reverse analysis
         self._forward_reverse = self.get_forward_and_reverse_analysis(forward_reverse_samples)
@@ -516,9 +516,14 @@ class MultistateEquilFEAnalysis:
 
         return forward_reverse
 
-    def get_overlap_matrix(self) -> dict[str, npt.NDArray]:
+    def get_overlap_matrix(self, mbar) -> dict[str, npt.NDArray]:
         """
         Generate an overlap matrix across lambda states for the full data set.
+
+        Parameters
+        ----------
+        mbar : pymbar.MBAR
+            Solved MBAR object used to estimate the free energy difference, from which the overlap matrix is computed.
 
         Returns
         -------
@@ -528,7 +533,7 @@ class MultistateEquilFEAnalysis:
             * ``eigenvalues``: The sorted (descending) eigenvalues of the overlap matrix
             * ``matrix``: Estimated overlap matrix of observing a sample from state i in state j
         """
-        return self._overlap_matrix
+        return mbar.compute_overlap()
 
     def get_exchanges(self) -> dict[str, npt.NDArray]:
         """

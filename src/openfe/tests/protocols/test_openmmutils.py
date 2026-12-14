@@ -445,7 +445,7 @@ class TestFEAnalysis:
         )  # fmt: skip
 
     def test_overlap_matrix(self, analyzer):
-        overlap_data = analyzer.get_overlap_matrix()
+        overlap_data = analyzer._overlap_matrix
         assert "scalar" in overlap_data
         assert pytest.approx(overlap_data["scalar"]) == 0.8547907163143524
         assert "eigenvalues" in overlap_data
