@@ -310,6 +310,10 @@ def get_alchemical_waters(
         positions[np.newaxis, ...],
         mdt.Topology.from_openmm(topology)
     )
+    # make it periodic so that we can use the periodic distance calculations
+    traj.unitcell_vectors = np.array(
+        [t.value_in_unit(omm_unit.nanometer) for t in topology.getPeriodicBoxVectors()]
+    )[None, :, :]
 
     water_atoms = traj.topology.select("water")
     solvent_residue_names = list(_SOLVENT_TYPES)
