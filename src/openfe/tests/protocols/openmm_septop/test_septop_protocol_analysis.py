@@ -56,28 +56,10 @@ def septop_solvent_data(septop_structural_results_dir):
 
 
 @pytest.fixture(scope="session")
-def septop_complex_restraint_inputs(septop_complex_data):
-    d = septop_complex_data
-    restraint_geometries = {
-        "restraint_geometry_A": d["geometry_A"],
-        "restraint_geometry_B": d["geometry_B"],
-    }
-
-    return SepTopComplexAnalysisUnit()._get_restraint_inputs(
-        restraint_geometries=restraint_geometries,
-        selection_indices=d["selection_indices"],
-    )
-
-
-@pytest.fixture(scope="session")
-def septop_complex_structural_analysis_result(
-    septop_complex_data, septop_complex_restraint_inputs, tmp_path_factory
-):
+def septop_complex_structural_analysis_result(septop_complex_data, tmp_path_factory):
     d = septop_complex_data
     tmp = tmp_path_factory.mktemp("septop_complex_structural_analysis_result")
     unit = SepTopComplexAnalysisUnit()
-
-    restraint_atom_indices, reference_values = septop_complex_restraint_inputs
 
     result = unit._structural_analysis(
         pdb_file=d["pdb"],
@@ -88,9 +70,9 @@ def septop_complex_structural_analysis_result(
         rdmol_A=d["rdmol_A"],
         rdmol_B=d["rdmol_B"],
         protein_selection="protein and name CA",
-        restraint_atom_indices_A=restraint_atom_indices["ligand_A"],
-        restraint_atom_indices_B=restraint_atom_indices["ligand_B"],
-        restraint_reference_values=reference_values,
+        selection_indices=d["selection_indices"],
+        restraint_geometry_A=d["geometry_A"],
+        restraint_geometry_B=d["geometry_B"],
         skip=None,
         dry=False,
     )
@@ -111,9 +93,9 @@ def septop_solvent_structural_analysis_result(septop_solvent_data, tmp_path_fact
         rdmol_A=d["rdmol_A"],
         rdmol_B=d["rdmol_B"],
         protein_selection="protein and name CA",
-        restraint_atom_indices_A=None,
-        restraint_atom_indices_B=None,
-        restraint_reference_values=None,
+        selection_indices=np.array([], dtype=int),
+        restraint_geometry_A=None,
+        restraint_geometry_B=None,
         skip=None,
         dry=False,
     )
@@ -324,9 +306,9 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=None,
-            restraint_atom_indices_B=None,
-            restraint_reference_values=None,
+            selection_indices=d["selection_indices"],
+            restraint_geometry_A=None,
+            restraint_geometry_B=None,
             skip=None,
             dry=True,
         )
@@ -338,15 +320,12 @@ class TestComplexStructuralAnalysis:
     def test_skip_affects_output_length(
         self,
         septop_complex_data,
-        septop_complex_restraint_inputs,
         tmp_path,
         skip,
         expected_n_frames,
     ):
         d = septop_complex_data
         unit = SepTopComplexAnalysisUnit()
-
-        restraint_indices, _ = septop_complex_restraint_inputs
 
         result = unit._structural_analysis(
             pdb_file=d["pdb"],
@@ -357,9 +336,9 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=restraint_indices["ligand_A"],
-            restraint_atom_indices_B=restraint_indices["ligand_B"],
-            restraint_reference_values=None,
+            selection_indices=d["selection_indices"],
+            restraint_geometry_A=d["geometry_A"],
+            restraint_geometry_B=d["geometry_B"],
             skip=skip,
             dry=True,
         )
@@ -377,12 +356,10 @@ class TestComplexStructuralAnalysis:
     def test_single_ligand_restraint_analysis(
         self,
         septop_complex_data,
-        septop_complex_restraint_inputs,
         tmp_path,
         ligand,
     ):
         d = septop_complex_data
-        restraint_indices, _ = septop_complex_restraint_inputs
 
         result = SepTopComplexAnalysisUnit()._structural_analysis(
             pdb_file=d["pdb"],
@@ -393,9 +370,9 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=(restraint_indices["ligand_A"] if ligand == "A" else None),
-            restraint_atom_indices_B=(restraint_indices["ligand_B"] if ligand == "B" else None),
-            restraint_reference_values=None,
+            selection_indices=d["selection_indices"],
+            restraint_geometry_A=d["geometry_A"] if ligand == "A" else None,
+            restraint_geometry_B=d["geometry_B"] if ligand == "B" else None,
             skip=2,
             dry=True,
         )
@@ -431,9 +408,9 @@ class TestComplexStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="resname NOTAREALRESIDUE",
-            restraint_atom_indices_A=None,
-            restraint_atom_indices_B=None,
-            restraint_reference_values=None,
+            selection_indices=d["selection_indices"],
+            restraint_geometry_A=d["geometry_A"],
+            restraint_geometry_B=d["geometry_B"],
             skip=None,
             dry=True,
         )
@@ -487,9 +464,9 @@ class TestSolventStructuralAnalysis:
             rdmol_A=d["rdmol_A"],
             rdmol_B=d["rdmol_B"],
             protein_selection="protein and name CA",
-            restraint_atom_indices_A=None,
-            restraint_atom_indices_B=None,
-            restraint_reference_values=None,
+            selection_indices=np.array([], dtype=int),
+            restraint_geometry_A=None,
+            restraint_geometry_B=None,
             skip=None,
             dry=True,
         )
@@ -512,9 +489,9 @@ class TestSolventStructuralAnalysis:
                 rdmol_A=d["rdmol_A"],
                 rdmol_B=d["rdmol_B"],
                 protein_selection="protein and name CA",
-                restraint_atom_indices_A=None,
-                restraint_atom_indices_B=None,
-                restraint_reference_values=None,
+                selection_indices=np.array([], dtype=int),
+                restraint_geometry_A=None,
+                restraint_geometry_B=None,
                 skip=None,
                 dry=True,
             )
