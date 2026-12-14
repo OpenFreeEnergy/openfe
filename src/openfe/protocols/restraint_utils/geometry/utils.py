@@ -9,6 +9,7 @@ TODO
 """
 
 import warnings
+from collections.abc import Iterable
 from itertools import groupby
 from typing import Optional, Union
 
@@ -16,6 +17,7 @@ import MDAnalysis as mda
 import networkx as nx
 import numpy as np
 import numpy.typing as npt
+import openmm
 
 # from gufe.vendor.openff.models.types import ArrayQuantity  TODO: write a custom quantity to replace this in pydantic v2
 from MDAnalysis.analysis.base import AnalysisBase
@@ -131,6 +133,38 @@ def get_heavy_atom_idxs(rdmol: Chem.Mol) -> list[int]:
       A list of heavy atom idxs
     """
     idxs = [at.GetIdx() for at in rdmol.GetAtoms() if at.GetAtomicNum() > 1]
+    return idxs
+
+
+def get_residue_heavy_atom_idxs(
+    topology: openmm.app.Topology,
+    residue_idxs: Iterable[int],
+) -> list[int]:
+    """
+    Get idxs of heavy atoms in a set of residues of an OpenMM Topology.
+
+    Particles without an element (e.g. virtual sites) are excluded.
+
+    Parameters
+    ----------
+    topology : openmm.app.Topology
+      The Topology of the System.
+    residue_idxs : Iterable[int]
+      The idxs of the residues to select from.
+
+    Returns
+    -------
+    list[int]
+      A list of heavy atom idxs in the Topology.
+    """
+    residues = set(residue_idxs)
+    idxs = [
+        atom.index
+        for atom in topology.atoms()
+        if atom.residue.index in residues
+        and atom.element is not None
+        and atom.element.atomic_number > 1
+    ]
     return idxs
 
 

@@ -71,6 +71,39 @@ def get_periodic_boresch_energy_function(
     return energy_function
 
 
+def get_positional_restraint_energy_function(
+    control_parameter: str,
+    periodic: bool,
+) -> str:
+    """
+    Return a harmonic positional restraint energy function for a
+    CustomExternalForce.
+
+    The energy is ``control_parameter * (K/2) * d**2``, where ``d`` is the
+    distance of an atom from its reference position ``(x0, y0, z0)`` and
+    ``K`` is its spring constant.
+
+    Parameters
+    ----------
+    control_parameter : str
+      A string for the scaling control parameter
+    periodic : bool
+      Whether to use the minimum image distance. This must only be
+      ``True`` for periodic Systems; a Force using ``periodicdistance``
+      makes the System periodic.
+
+    Returns
+    -------
+    str
+      The energy function string.
+    """
+    if periodic:
+        distance_squared = "periodicdistance(x, y, z, x0, y0, z0)^2"
+    else:
+        distance_squared = "((x-x0)^2 + (y-y0)^2 + (z-z0)^2)"
+    return f"{control_parameter} * (K/2) * {distance_squared}"
+
+
 def get_custom_compound_bond_force(
     energy_function: str,
     n_particles: int = 6,

@@ -10,6 +10,7 @@ from openfe.protocols.restraint_utils.openmm.omm_forces import (
     get_boresch_energy_function,
     get_custom_compound_bond_force,
     get_periodic_boresch_energy_function,
+    get_positional_restraint_energy_function,
 )
 
 
@@ -47,6 +48,24 @@ def test_periodic_boresch_energy_function(param):
         "uphi_C = (1-cos(dC)); dC = dihedral(p3,p4,p5,p6) - phi_C0; "
         f"pi = {np.pi}; "
     )
+
+
+@pytest.mark.parametrize("param", ["foo", "bar"])
+def test_positional_restraint_energy_function(param):
+    """
+    Base regression test for the energy function
+    """
+    fn = get_positional_restraint_energy_function(control_parameter=param, periodic=False)
+    assert fn == f"{param} * (K/2) * ((x-x0)^2 + (y-y0)^2 + (z-z0)^2)"
+
+
+@pytest.mark.parametrize("param", ["foo", "bar"])
+def test_periodic_positional_restraint_energy_function(param):
+    """
+    Base regression test for the energy function
+    """
+    fn = get_positional_restraint_energy_function(control_parameter=param, periodic=True)
+    assert fn == f"{param} * (K/2) * periodicdistance(x, y, z, x0, y0, z0)^2"
 
 
 @pytest.mark.parametrize("num_atoms", [6, 20])

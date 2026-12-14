@@ -7,6 +7,7 @@ from importlib import resources
 
 import MDAnalysis as mda
 import numpy as np
+import openmm
 import pytest
 from openff.units import unit
 from rdkit import Chem
@@ -26,6 +27,7 @@ from openfe.protocols.restraint_utils.geometry.utils import (
     get_central_atom_idx,
     get_heavy_atom_idxs,
     get_local_rmsf,
+    get_residue_heavy_atom_idxs,
     is_collinear,
     protein_chain_selection,
     stable_secondary_structure_selection,
@@ -161,6 +163,42 @@ def test_heavy_atoms(smiles, nheavy, nlight):
 
     assert len(heavy_atoms) == nheavy
     assert n_atoms == nheavy + nlight
+
+
+@pytest.fixture
+def residue_topology():
+    """
+    A Topology with a ligand-like residue (C, H, O), a four-site water
+    and a Na+ ion.
+    """
+    top = openmm.app.Topology()
+    chain = top.addChain()
+    ligand = top.addResidue("LIG", chain)
+    top.addAtom("C1", openmm.app.element.carbon, ligand)
+    top.addAtom("H1", openmm.app.element.hydrogen, ligand)
+    top.addAtom("O1", openmm.app.element.oxygen, ligand)
+    water = top.addResidue("HOH", chain)
+    top.addAtom("O", openmm.app.element.oxygen, water)
+    top.addAtom("H1", openmm.app.element.hydrogen, water)
+    top.addAtom("H2", openmm.app.element.hydrogen, water)
+    top.addAtom("EP", None, water)  # virtual site
+    ion = top.addResidue("NA", chain)
+    top.addAtom("NA", openmm.app.element.sodium, ion)
+    return top
+
+
+@pytest.mark.parametrize(
+    "residue_idxs, expected",
+    [
+        pytest.param([0], [0, 2], id="ligand only"),
+        pytest.param([0, 1, 2], [0, 2, 3, 7], id="no hydrogens or virtual sites"),
+    ],
+)
+def test_get_residue_heavy_atom_idxs(residue_topology, residue_idxs, expected):
+    assert (
+        get_residue_heavy_atom_idxs(topology=residue_topology, residue_idxs=residue_idxs)
+        == expected
+    )
 
 
 @pytest.mark.parametrize(
