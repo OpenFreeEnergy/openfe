@@ -40,8 +40,8 @@ class AbsoluteProtocolResultMixin:
         if any(
             len(pur_list) > 2
             for pur_list in itertools.chain(
-                self.data.get(self.bound_state, {}).values(),  # type: ignore[attr-defined]
-                self.data.get(self.unbound_state, {}).values(),  # type: ignore[attr-defined]
+                self.data.get(self.bound_state, {}).values(),
+                self.data.get(self.unbound_state, {}).values(),
             )
         ):
             raise NotImplementedError("Can't stitch together results yet")
@@ -419,10 +419,10 @@ class AbsoluteProtocolResultMixin:
         """
         bound_dG = cls._get_dG_magnitudes(
             cls._get_state_combined_estimate(individual_estimates, bound_state)
-        ).mean()
+        ).mean()  # type: ignore[attr-defined]
         unbound_dG = cls._get_dG_magnitudes(
             cls._get_state_combined_estimate(individual_estimates, unbound_state)
-        ).mean()
+        ).mean()  # type: ignore[attr-defined]
 
         return unbound_dG - bound_dG
 
