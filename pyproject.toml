@@ -40,7 +40,7 @@ dependencies = [
   "networkx",
   "numpy",
   "omsf-ambertools",
-  "openfe-analysis~=0.6.0",
+  "openfe-analysis~=0.7.0",
   "openff-nagl>=0.5.5",
   "openff-nagl-models>=0.1.2",
   "openff-packmol",                  # see https://github.com/OpenFreeEnergy/openfe/issues/2385
