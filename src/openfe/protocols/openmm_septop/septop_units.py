@@ -855,6 +855,8 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
 
         # Update box vectors
         omm_topology_AB.setPeriodicBoxVectors(box_AB)
+        # update the box vectors in the system as these are used when creating a simulation context
+        system.setDefaultPeriodicBoxVectors(*box_AB)
 
         # Subselect system based on user inputs & write initial subsampled PDB
         sub_pdb_structure = self.shared_basepath / settings["output_settings"].output_structure
