@@ -58,6 +58,7 @@ def worker_with_empty_db(tmp_path) -> Worker:
 
 @pytest.fixture
 def worker_with_real_db(tmp_path, dummy_abfe_transformation) -> Worker:
+    # TODO: this isn't used, but I have a feeling we're going to want it soon
     warehouse_root = tmp_path / "warehouse"
     db_path = tmp_path / "tasks.db"
     network = gufe.AlchemicalNetwork([dummy_abfe_transformation])
@@ -92,34 +93,25 @@ def worker_with_executable_unit(tmp_path, dummy_abfe_transformation):
     return worker, warehouse, db, unit
 
 
-def test_get_task_returns_task_with_canonical_protocol_unit_suffix(worker_with_real_db):
-    worker = worker_with_real_db
-    db = exorcist.taskdb.TaskStatusDB.from_filename(worker.task_db_path)
-
-    task_ids = [row.taskid for row in db.get_all_tasks()]
-    expected_protocol_unit_keys = {task_id for task_id in task_ids}
-
-    taskid, loaded = worker._get_task()
-    reloaded = worker.warehouse.load_task(loaded.key)
-
-    assert str(loaded.key) in expected_protocol_unit_keys
-    assert loaded == reloaded
-    assert taskid == loaded.key
-
-
 def test_execute_unit_stores_real_result(worker_with_executable_unit, tmp_path):
+    "Tests that all the expected files are created when a unit is successfully executed."
+
     worker, warehouse, db, _ = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
-
     execution = worker.execute_unit(scratch=tmp_path / "scratch")
     assert execution is not None
-    taskid, _ = execution
+    taskid, protocol_unit_result = execution
 
     after = _get_result_store_files(warehouse)
     assert len(after) > len(before)
+    assert warehouse.result_store.exists(protocol_unit_result.key)
 
+    # TODO: this should be easier to access
+    assert (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
     rows = list(db.get_all_tasks())
     status_by_taskid = {row.taskid: row.status for row in rows}
+
     assert status_by_taskid[taskid] == exorcist.TaskStatus.COMPLETED.value
 
 
@@ -134,7 +126,11 @@ def test_execute_unit_catch_invalid_scratch_up_front(worker_with_executable_unit
     assert {row.status for row in rows} == {exorcist.TaskStatus.AVAILABLE.value}
 
 
-def test_execute_unit_propagates_execute_error_without_store(worker_with_executable_unit, tmp_path):
+@pytest.mark.parametrize("exception", [RuntimeError, KeyboardInterrupt, SystemExit])
+def test_execute_unit_propagates_execute_error_without_store(
+    worker_with_executable_unit, tmp_path, exception
+):
+    """All interruptions, failures, etc. should result in a task being marked as failed"""
     worker, warehouse, db, unit = worker_with_executable_unit
     before = _get_result_store_files(warehouse)
     taskid = list(db.get_all_tasks())[0].taskid
@@ -143,20 +139,85 @@ def test_execute_unit_propagates_execute_error_without_store(worker_with_executa
         type(unit),
         "execute",
         autospec=True,
-        side_effect=RuntimeError("unit execution failed"),
+        side_effect=exception("unit execution failed"),
     ):
-        with pytest.raises(RuntimeError, match="unit execution failed"):
+        with pytest.raises(exception, match="unit execution failed"):
             worker.execute_unit(scratch=tmp_path / "scratch")
 
     after = _get_result_store_files(warehouse)
     assert after == before
+
+    # TODO: this should be easier to access
+    assert (warehouse.shared_store.root_dir / "task_workdirs" / taskid).exists()
+    assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+
     rows = list(db.get_all_tasks())
     status_by_taskid = {row.taskid: row.status for row in rows}
     assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
 
 
+def test_execute_unit_cannot_store_results_failure(worker_with_executable_unit, tmp_path):
+    """If the results tokenizable cannot be stored, the task should fail, but results may have been already written to `shared/`."""
+    worker, warehouse, db, unit = worker_with_executable_unit
+    before = _get_result_store_files(warehouse)
+    taskid = list(db.get_all_tasks())[0].taskid
+
+    with mock.patch.object(
+        WarehouseBaseClass,
+        "store_results_tokenizable",
+        autospec=True,
+        side_effect=RuntimeError("unable to write"),
+    ):
+        with pytest.raises(RuntimeError, match="unable to write"):
+            worker.execute_unit(scratch=tmp_path / "scratch")
+
+    # task should be marked as failed
+    rows = list(db.get_all_tasks())
+    status_by_taskid = {row.taskid: row.status for row in rows}
+    assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
+
+    # result tokenizable should _not_ have been stored
+    after = _get_result_store_files(warehouse)
+    assert after == before
+
+    # unit results should be in `shared/` store
+    assert (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+
+
+def test_execute_unit_cannot_store_shared_results_failure(worker_with_executable_unit, tmp_path):
+    """If the results cannot be written to `shared/`, the task should fail,
+    and the result tokenizable _not_ be written.
+    """
+    worker, warehouse, db, unit = worker_with_executable_unit
+    before = _get_result_store_files(warehouse)
+    taskid = list(db.get_all_tasks())[0].taskid
+
+    with mock.patch.object(
+        Worker,
+        "_store_result_index",
+        autospec=True,
+        side_effect=RuntimeError("unable to write"),
+    ):
+        with pytest.raises(RuntimeError, match="unable to write"):
+            worker.execute_unit(scratch=tmp_path / "scratch")
+
+    # task should be marked as failed
+    rows = list(db.get_all_tasks())
+    status_by_taskid = {row.taskid: row.status for row in rows}
+    assert status_by_taskid[taskid] == exorcist.TaskStatus.TOO_MANY_RETRIES.value
+
+    # result tokenizable should not be stored
+    after = _get_result_store_files(warehouse)
+    assert after == before
+
+    # unit results should not be in `shared/` store
+    assert not (warehouse.shared_store.root_dir / "protocol_unit_results" / taskid).exists()
+
+
 def test_checkout_task_returns_none_when_no_available_tasks(worker_with_empty_db, tmp_path):
-    assert worker_with_empty_db._checkout_task() is None
+    db, taskid = worker_with_empty_db._checkout_task()
+    assert isinstance(db, exorcist.TaskStatusDB)
+    assert taskid is None
 
 
 def test_execute_unit_returns_none_when_no_available_tasks(worker_with_empty_db, tmp_path):

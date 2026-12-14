@@ -8,6 +8,7 @@ import re
 from typing import Generator, Iterable, Literal, TypedDict
 
 import gufe
+import tqdm
 from gufe.protocols import ProtocolResult
 from gufe.protocols.protocoldag import ProtocolDAG, ProtocolDAGResult
 from gufe.protocols.protocolunit import ProtocolUnit, ProtocolUnitResult
@@ -80,6 +81,7 @@ class WarehouseBaseClass:
         if not isinstance(name, str) or len(name) == 0:
             raise ValueError("Warehouse name must be a string.")
         self.name = name
+        self._local_registry: dict[GufeKey, GufeTokenizable] = {}
 
     def __eq__(self, other):
         return isinstance(other, self.__class__) and self.stores == other.stores
@@ -234,7 +236,6 @@ class WarehouseBaseClass:
             True if the object exists, False otherwise.
 
         """
-        # TODO: resolve type checking
         return any(key in store for store in self.stores.values())  # type: ignore
 
     def _get_store_for_key(self, key: GufeKey) -> ExternalStorage:
@@ -322,8 +323,6 @@ class WarehouseBaseClass:
 
         """
 
-        registry: dict[GufeKey, GufeTokenizable] = {}
-
         def recursive_build_object_cache(key: GufeKey) -> GufeTokenizable:
             """DFS to rebuild object hierarchy.
 
@@ -343,6 +342,10 @@ class WarehouseBaseClass:
             # don't duplicate objects in memory depends on the fact that
             # `key_decode_dependencies` gets keyencoded objects from a cache
             # (they are cached on creation).
+
+            if key in self._local_registry:
+                return self._local_registry[key]
+
             store = self._get_store_for_key(key=key)
 
             with store.load_stream(key) as f:
@@ -371,9 +374,9 @@ class WarehouseBaseClass:
                 # objects that contain other gufe objects need be walked to
                 # replace everything
             else:
-                obj = key_decode_dependencies(dct, registry)
+                obj = key_decode_dependencies(dct, self._local_registry)
             #
-            registry[obj.key] = obj
+            self._local_registry[obj.key] = obj
             return obj
 
         return recursive_build_object_cache(gufe_key)
@@ -431,6 +434,15 @@ class WarehouseBaseClass:
             ProtocolResults and their corresponding ProtocolDAGResults
 
         """
+        # construct a map of all the ProtocolDAGs and their corresponding ProtocolUnitResults
+        dags_to_unit_results = self._construct_dags_to_unit_results(
+            dags=self.get_protocol_dags(),
+            unit_results=self.get_unit_results(),
+        )
+        # load all dags that we have results for
+        dags_with_results = [
+            self.load_protocol_dag(d) for d in dags_to_unit_results if dags_to_unit_results[d] != []
+        ]
 
         def construct_results_edge(
             protocol_dag: ProtocolDAG,
@@ -449,17 +461,9 @@ class WarehouseBaseClass:
             protocol_result = transformation.gather([dag_result])
             return protocol_result, dag_result
 
-        # construct a map of all the ProtocolDAGs and their corresponding ProtocolUnitResults
-        dags_to_unit_results = self._construct_dags_to_unit_results(
-            dags=self.get_protocol_dags(),
-            unit_results=self.get_unit_results(),
-        )
-        # load all dags that we have results for
-        dags_with_results = [
-            self.load_protocol_dag(d) for d in dags_to_unit_results if dags_to_unit_results[d] != []
-        ]
-
         result_edges: list[tuple[ProtocolResult, ProtocolDAGResult]] = []
+
+        # Create ProtocolDAGResults
         for dag in dags_with_results:
             result_edge = construct_results_edge(
                 protocol_dag=dag, dags_to_unit_results=dags_to_unit_results
@@ -478,9 +482,19 @@ class WarehouseBaseClass:
 
         """
 
+        # get the number of result units to make the loading more bearable
+        unit_results = list(unit_results)
+        n_results = len(list(unit_results))
         # protocol unit source key mapped to unit results
-        pur_pu_keys = {str(pur.source_key): pur for pur in unit_results}
+        pur_pu_keys = {
+            str(pur.source_key): pur
+            for pur in tqdm.tqdm(
+                unit_results, total=n_results, desc=f"Loading {n_results} ProtocolUnitResults"
+            )
+        }
+
         dag_map: dict[gufe.key, list[ProtocolUnitResult]] = {}
+        # Map Results to ProtocolDAGs
         for dag in dags:
             dag_unit_results = []
             for unit in dag.protocol_units:

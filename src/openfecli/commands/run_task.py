@@ -1,6 +1,7 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
 
+import signal
 from pathlib import Path
 
 import click
@@ -69,12 +70,21 @@ def run_task_main(warehouse_path: Path, task_db_path: Path, scratch: Path):
 
     worker = _build_worker(warehouse_path, task_db_path)
 
+    def _sigterm_to_exit(signum, frame):
+        raise SystemError(f"System error occurred with signal number: {signum}")
+
+    # signal.signal() returns the _previous_ behavior
+    previous_sigterm_handler = signal.signal(signal.SIGTERM, _sigterm_to_exit)
+
     try:
         write("Attempting to execute unit ...")
         execution = worker.execute_unit(scratch=scratch)
-    except Exception as exc:
+    except BaseException as exc:
         write(traceback.format_exc())
         raise click.ClickException(f"Task execution failed: {exc}") from exc
+    finally:
+        # turn off sigterm handling
+        signal.signal(signal.SIGTERM, previous_sigterm_handler)
 
     if execution is None:
         write("No available task in task graph.")

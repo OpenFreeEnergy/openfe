@@ -3,14 +3,17 @@
 import json
 import pathlib
 
+import tqdm
 from gufe.protocols import ProtocolResult
 from gufe.protocols.protocoldag import ProtocolDAGResult
 from gufe.tokenization import JSON_HANDLER
 
 
+# TODO: rename this, it doesn't have any Warehouse deps
 def warehouse_to_legacy_json(
     result_edges: list[tuple[ProtocolResult, ProtocolDAGResult]],
     out_dir: pathlib.Path | str,
+    progress=False,
 ) -> None:
     """Given pairs of ProtocolResult/ProtocolDAGResult, write results to JSON
     file in the same output format as ``openfe quickrun``.
@@ -33,8 +36,16 @@ def warehouse_to_legacy_json(
         If a JSON output file already exists.
 
     """
+    if pathlib.Path(out_dir).exists():
+        raise FileExistsError(f"Output directory already exists: {out_dir}")
     # TODO: this is copied from quickrun, refactor to avoid duplication
-    for prot_result, dagresult in result_edges:
+    n_edges = len(result_edges)
+    for prot_result, dagresult in tqdm.tqdm(
+        result_edges,
+        total=n_edges,
+        desc=f"Writing {n_edges} results to legacy JSON format",
+        disable=not progress,
+    ):
         if dagresult.ok():
             estimate = prot_result.get_estimate()
             uncertainty = prot_result.get_uncertainty()
