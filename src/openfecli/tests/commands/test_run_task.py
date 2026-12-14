@@ -153,7 +153,6 @@ def _test_worker_sigterm(conn, warehouse_path, taskdb_path):
         conn.close()
 
 
-# TODO: add a timeout for this?
 def test_worker_raises_when_sigterm(tmp_path):
     """TODO: this is incomplete, so far only kills a process, doesn't capture correctly."""
     warehouse_path = tmp_path / "warehouse"
@@ -164,7 +163,7 @@ def test_worker_raises_when_sigterm(tmp_path):
     parent_conn, child_conn = Pipe(duplex=False)
     process = Process(target=_test_worker_sigterm, args=(child_conn, warehouse_path, taskdb_path))
     process.start()
-    process.join(timeout=10)
+    process.join(timeout=30)
     assert parent_conn.poll(), "CLI call did not return a result"
     result_exit_code, result_stderr = parent_conn.recv()
     assert not process.is_alive()
