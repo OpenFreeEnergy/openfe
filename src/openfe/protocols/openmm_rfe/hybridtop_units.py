@@ -396,12 +396,14 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         Parameters
         ----------
         resids : Iterable[int]
-          Residue indices in ``from_topology``. Each residue must be fully
-          mapped.
+            Residue indices in ``from_topology``. Each residue must be fully
+            mapped.
         from_topology : openmm.app.Topology
+            The topology to map the residue indices ``resids`` from.
         to_topology : openmm.app.Topology
+            The topology to map the residue indices to.
         atom_map : dict[int, int]
-          Mapping of atom indices from ``from_topology`` to ``to_topology``.
+            Mapping of atom indices from ``from_topology`` to ``to_topology``.
 
         Returns
         -------
@@ -877,7 +879,6 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             "pdb_structure": self.shared_basepath / settings["output_settings"].output_structure,
             "selection_indices": selection_indices,
             "alchemical_resnames": alchem_resnames,
-            "alchemical_water_residue_indices": alchem_water_resids,
         }
 
         if dry:
@@ -887,6 +888,8 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
                 "hybrid_factory": hybrid_factory,
                 "hybrid_system": hybrid_system,
                 "hybrid_positions": hybrid_factory.hybrid_positions,
+                # TODO - add to the default output in the next release
+                "alchemical_water_residue_indices": alchem_water_resids,
             }
 
         return unit_results_dict
