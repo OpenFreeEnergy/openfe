@@ -906,6 +906,7 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
                 "alchem_system": alchemical_system,
                 "alchem_factory": alchemical_factory,
                 "positions": equil_positions_AB,
+                "box_vectors": from_openmm(box_AB),
             }
 
         return outputs

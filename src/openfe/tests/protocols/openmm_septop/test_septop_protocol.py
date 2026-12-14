@@ -426,6 +426,10 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     assert complex_setup_output["alchemical_resnames"] == ["LIG", "LIG"]
     pdb_file = openmm.app.pdbfile.PDBFile(str(complex_setup_output["topology"]))
     alchem_system = deserialize(complex_setup_output["system"])
+    # make sure the box vectors are set correctly in the system
+    for box_v_sys, box_v_out in zip(alchem_system.getDefaultPeriodicBoxVectors(), complex_setup_output["box_vectors"]):
+        assert_allclose(from_openmm(box_v_sys), box_v_out)
+
     complex_sampler = complex_run_unit[0].run(
         alchem_system,
         pdb_file,
