@@ -28,6 +28,7 @@ from openmm import (
     MonteCarloBarostat,
     MonteCarloMembraneBarostat,
     NonbondedForce,
+    Vec3,
     XmlSerializer,
     app,
 )
@@ -2033,6 +2034,47 @@ def test_get_alchemical_waters_no_waters(
     with pytest.raises(ValueError, match=errmsg):
         topologyhelpers.get_alchemical_waters(
             topology, positions, charge_difference=1, distance_cutoff=3.0 * unit.nanometer
+        )
+
+
+def test_get_alchemical_waters_periodic_distance():
+    """
+    Make sure that the periodic distance is used when selecting alchemical waters
+    """
+    # create a fake topology with a ligand and a water molecule which is close to the ligand in periodic space
+    top = app.Topology()
+    chain = top.addChain()
+
+    # make a single atom ligand
+    ligand = top.addResidue("LIG", chain)
+    top.addAtom("C", app.element.carbon, ligand)
+
+    # add water with the correct residue and atom names
+    water = top.addResidue("HOH", chain)
+    top.addAtom("O", app.element.oxygen, water)
+    top.addAtom("H1", app.element.hydrogen, water)
+    top.addAtom("H2", app.element.hydrogen, water)
+
+    top.setPeriodicBoxVectors(
+        (
+            Vec3(2, 0, 0) * omm_unit.nanometer,
+            Vec3(0, 2, 0) * omm_unit.nanometer,
+            Vec3(0, 0, 2) * omm_unit.nanometer,
+        )
+    )
+    xyz = np.array(
+        [
+            [0.05, 0.00, 0.0],  # ligand
+            # water oxygen, far away in absolute space, but close in periodic space
+            [1.95, 0.00, 0.0],
+            [1.96, 0.09, 0.0],
+            [1.96, -0.09, 0.0],
+        ]
+    )
+
+    with pytest.raises(ValueError, match="There are no waters"):
+        _ = topologyhelpers.get_alchemical_waters(
+            top, xyz * unit.nanometer, 1, 0.8 * unit.nanometer
         )
 
 
