@@ -1,0 +1,20 @@
+Loading results:
+leg	ligand	DG (kcal/mol)	MBAR uncertainty (kcal/mol)
+complex	2g	327.74	0.52
+complex	2g	326.72	0.51
+complex	2g	325.65	0.41
+solvent	2g	300.70	0.78
+solvent	2g	300.81	0.78
+solvent	2g	300.75	0.80
+standard_state_correction	2g	-9.7	0.0
+standard_state_correction	2g	-9.4	0.0
+standard_state_correction	2g	-9.4	0.0
+complex	3fmk	334.31	0.43
+complex	3fmk	334.74	0.48
+complex	3fmk	332.15	0.56
+solvent	3fmk	306.73	0.80
+solvent	3fmk	306.75	0.87
+solvent	3fmk	306.67	0.80
+standard_state_correction	3fmk	-9.7	0.0
+standard_state_correction	3fmk	-9.4	0.0
+standard_state_correction	3fmk	-9.6	0.0

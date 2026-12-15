@@ -28,11 +28,16 @@ zenodo_septop_data = dict(
     fname="septop_results.zip",
     known_hash="md5:eef1054bb926cdd71f07edd5a9c9dd02",
 )
-
+zenodo_legacy_from_warehouse = dict(
+    base_url="doi:10.5281/zenodo.25214670/",
+    fname="legacy_results_warehouse_p38_abfe.tar.gz",
+    known_hash="md5:6c50a80c19e6d9071bd27577da6fbd43",
+)
 zenodo_data_registry = [
     zenodo_cmet_data,
     zenodo_rbfe_serial_data,
     zenodo_rbfe_parallel_data,
     zenodo_abfe_data,
     zenodo_septop_data,
+    zenodo_legacy_from_warehouse,
 ]
