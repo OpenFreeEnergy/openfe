@@ -38,7 +38,8 @@ from openfe.protocols.openmm_septop import (
     SepTopProtocolResult,
     SepTopSolventAnalysisUnit,
     SepTopSolventRunUnit,
-    SepTopSolventSetupUnit, septop_units,
+    SepTopSolventSetupUnit,
+    septop_units,
 )
 from openfe.protocols.openmm_utils import charge_generation
 from openfe.protocols.openmm_utils.serialization import deserialize
