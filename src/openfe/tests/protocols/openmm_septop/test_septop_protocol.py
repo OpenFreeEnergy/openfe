@@ -38,7 +38,7 @@ from openfe.protocols.openmm_septop import (
     SepTopProtocolResult,
     SepTopSolventAnalysisUnit,
     SepTopSolventRunUnit,
-    SepTopSolventSetupUnit,
+    SepTopSolventSetupUnit, septop_units,
 )
 from openfe.protocols.openmm_utils import charge_generation
 from openfe.protocols.openmm_utils.serialization import deserialize
@@ -363,7 +363,7 @@ class TestNonbondedInteractions:
         assert_allclose(energy, from_openmm(expected_energy), rtol=1e-05)
 
 
-def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
+def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path, monkeypatch):
     prot_units = list(benzene_toluene_dag.protocol_units)
 
     assert len(prot_units) == 6
@@ -420,6 +420,23 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
         if isinstance(f, CustomNonbondedForce) and "U_sterics" in f.getEnergyFunction():
             _verify_alchemical_sterics_force_parameters(f)
 
+    # patch the pre_equilibrate method to return dummy box vectors
+    dummy_box = (
+        openmm.Vec3(10, 0, 0),
+        openmm.Vec3(0, 11, 0),
+        openmm.Vec3(0, 0, 12),
+    ) * openmm.unit.nanometers
+
+    original = septop_units._pre_equilibrate
+
+    def pre_equilibrate_patch(*args, **kwargs):
+        positions, box = original(*args, **kwargs)
+        if kwargs["endstate"] == "AB":
+            return positions, dummy_box
+        return positions, box
+
+    monkeypatch.setattr(septop_units, "_pre_equilibrate", pre_equilibrate_patch)
+
     complex_setup_output = complex_setup_unit[0].run(
         dry=True, scratch_basepath=tmp_path, shared_basepath=tmp_path
     )
@@ -427,10 +444,11 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     pdb_file = openmm.app.pdbfile.PDBFile(str(complex_setup_output["topology"]))
     alchem_system = deserialize(complex_setup_output["system"])
     # make sure the box vectors are set correctly in the system
-    for box_v_sys, box_v_out in zip(
-        alchem_system.getDefaultPeriodicBoxVectors(), complex_setup_output["box_vectors"]
+    for box_v_sys, box_v_out, box_v_ref in zip(
+        alchem_system.getDefaultPeriodicBoxVectors(), complex_setup_output["box_vectors"], dummy_box
     ):
-        assert_allclose(from_openmm(box_v_sys), box_v_out)
+        assert_allclose(from_openmm(box_v_sys), from_openmm(box_v_ref))
+        assert_allclose(box_v_out, from_openmm(box_v_ref))
 
     complex_sampler = complex_run_unit[0].run(
         alchem_system,

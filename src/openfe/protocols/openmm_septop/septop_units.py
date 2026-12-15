@@ -900,7 +900,6 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
             "subsampled_pdb_structure": sub_pdb_structure,
             "ligand_A_indices": atom_indices_AB_A,
             "ligand_B_indices": atom_indices_AB_B,
-            "box_vectors": from_openmm(box_AB),
         }
 
         if dry:

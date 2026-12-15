@@ -284,13 +284,6 @@ def test_openmm_run_engine(
             nc = pur.outputs["trajectory"]
             assert nc == unit_shared / f"{pur.outputs['simtype']}.nc"
             assert nc.exists()
-        elif "SepTopComplexSetupUnit" in pur.source_key.split("-"):
-            alchem_system = deserialize(unit_shared / pur.outputs["system"])
-            # make sure the box vectors are set correctly in the system before its saved
-            for box_v_sys, box_v_out in zip(
-                alchem_system.getDefaultPeriodicBoxVectors(), pur.outputs["box_vectors"]
-            ):
-                assert_allclose(from_openmm(box_v_sys), box_v_out)
 
     # Test results methods that need files present
     results = protocol.gather([r])
