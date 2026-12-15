@@ -365,13 +365,11 @@ def test_mapping_warning(benzene_modifications, default_settings, stateA, stateB
         protocol.validate(stateA=stateA, stateB=stateB, mapping=mapping)
 
 
-@pytest.mark.parametrize("phase", ["solvent", "vacuum"])
-def test_high_timestep(phase, stateA, stateB):
+def test_high_timestep(stateA, stateB):
     s = AbsoluteSolvationProtocol.default_settings()
-    if phase == "solvent":
-        s.solvent_forcefield_settings.hydrogen_mass = 1.0
-    else:
-        s.vacuum_forcefield_settings.hydrogen_mass = 1.0
+    # The masses must match between the legs or we hit the wrong validation error first
+    s.solvent_forcefield_settings.hydrogen_mass = 1.0
+    s.vacuum_forcefield_settings.hydrogen_mass = 1.0
 
     protocol = openmm_afe.AbsoluteSolvationProtocol(
         settings=s,

@@ -399,6 +399,17 @@ class AbsoluteSolvationProtocol(gufe.Protocol):
         system_validation.validate_chemical_system(stateB)
         self._validate_endstates(stateA, stateB)
 
+        # validate small molecule charges
+        small_ff = self.settings.solvent_forcefield_settings.small_molecule_forcefield
+        system_validation.validate_nondeterministic_charges(
+            stateA, small_ff, self.settings.partial_charge_settings
+        )
+        system_validation.validate_nondeterministic_charges(
+            stateB, small_ff, self.settings.partial_charge_settings
+        )
+        # make sure the solvent and vacuum force field settings match
+        self.settings.model_validate(self.settings)
+
         # Validate the lambda schedule
         self._validate_lambda_schedule(
             self.settings.solvent_lambda_settings,
@@ -464,9 +475,6 @@ class AbsoluteSolvationProtocol(gufe.Protocol):
             self.settings.solvent_forcefield_settings.hydrogen_mass,
             self.settings.integrator_settings.timestep,
         )
-
-        # make sure the solvent and vacuum force field settings match
-        self.settings.model_validate(self.settings)
 
     def _create(
         self,
