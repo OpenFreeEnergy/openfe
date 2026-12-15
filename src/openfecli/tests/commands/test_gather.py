@@ -490,7 +490,7 @@ class TestGatherABFE:
         cli_result = runner.invoke(gather_abfe, results + args + ["--tsv"])
 
         assert_click_success(cli_result)
-        assert "WARNING! Gathering of ABFE results" in cli_result.stderr
+        assert "NOTICE: Gathering of ABFE results" in cli_result.stderr
 
         file_regression.check(cli_result.stdout, extension=".tsv")
 
@@ -503,7 +503,7 @@ class TestGatherABFE:
         cli_result = runner.invoke(gather_abfe, [results_dir] + args + ["--tsv"])
 
         assert_click_success(cli_result)
-        assert "WARNING! Gathering of ABFE results" in cli_result.stderr
+        assert "NOTICE: Gathering of ABFE results" in cli_result.stderr
 
         file_regression.check(cli_result.stdout, extension=".tsv")
 
@@ -535,7 +535,7 @@ class TestGatherSepTop:
         cli_result = runner.invoke(gather_septop, results + args + ["--tsv"])
 
         assert_click_success(cli_result)
-        assert "WARNING! Gathering of SepTop results" in cli_result.stderr
+        assert "NOTICE: Gathering of SepTop results" in cli_result.stderr
 
         file_regression.check(cli_result.stdout, extension=".tsv")
 
@@ -548,6 +548,6 @@ class TestGatherSepTop:
         cli_result = runner.invoke(gather_septop, results + args + ["--tsv"])
 
         assert_click_success(cli_result)
-        assert "WARNING! Gathering of SepTop results" in cli_result.stderr
+        assert "NOTICE: Gathering of SepTop results" in cli_result.stderr
 
         file_regression.check(cli_result.stdout, extension=".tsv")
