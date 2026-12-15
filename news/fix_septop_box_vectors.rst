@@ -16,7 +16,7 @@
 
 **Fixed:**
 
-* The SepTop complex setup unit now correctly passes the pre-equilibrated box vectors to the simulation unit, this should reduce the number of random simulation crashes due to mismatched box vectors.
+* The SepTop complex setup unit now correctly passes the pre-equilibrated box vectors to the simulation unit, this should reduce the number of random simulation crashes due to mismatched box vectors (`PR #2409 <https://github.com/OpenFreeEnergy/openfe/pull/2409>`_).
 
 **Security:**
 
