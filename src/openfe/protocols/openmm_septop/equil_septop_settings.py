@@ -42,6 +42,7 @@ from openfe.protocols.openmm_utils.omm_settings import (
 from openfe.protocols.restraint_utils.settings import (
     BaseRestraintSettings,
     BoreschRestraintSettings,
+    DihedralRestraintSettings
 )
 
 
@@ -229,6 +230,29 @@ class LambdaSettings(SettingsBaseModel):
 
         return v
 
+    @model_validator(mode="after")
+    def dihedral_restraints_on_whilst_decoupled(self):
+        for label, elec, vdw, dihedral in (
+                ("A", self.lambda_elec_A, self.lambda_vdw_A,
+                 self.lambda_dihedral_restraints_A),
+                ("B", self.lambda_elec_B, self.lambda_vdw_B,
+                 self.lambda_dihedral_restraints_B),
+        ):
+            for window, (elec_value, vdw_value, dihedral_value) in enumerate(
+                    zip(elec, vdw, dihedral, strict=True)
+            ):
+                if (
+                        elec_value > 0.0 or vdw_value > 0.0) and dihedral_value != 1.0:
+                    errmsg = (
+                        f"lambda_dihedral_restraints_{label} must be 1.0 in every window "
+                        f"where ligand {label} is not fully interacting, otherwise the "
+                        "restraint contribution no longer cancels between the complex and "
+                        f"solvent legs. Window {window} has elec={elec_value}, "
+                        f"vdw={vdw_value}, dihedral={dihedral_value}"
+                    )
+                    raise ValueError(errmsg)
+        return self
+
 
 class SepTopEquilOutputSettings(MDOutputSettings):
     # reporter settings
@@ -411,12 +435,12 @@ class SepTopSettings(SettingsBaseModel):
     """
     Settings for the Boresch restraint applied to ligand B in the complex.
     """
-    dihedral_restraint_settings_A: BaseRestraintSettings
+    dihedral_restraint_settings_A: DihedralRestraintSettings | None = None
     """
     Settings for the conformational (dihedral) restraints on ligand A, applied
     identically in the complex and solvent legs.
     """
-    dihedral_restraint_settings_B: BaseRestraintSettings
+    dihedral_restraint_settings_B: DihedralRestraintSettings | None = None
     """
     Settings for the conformational (dihedral) restraints on ligand B, applied
     identically in the complex and solvent legs.

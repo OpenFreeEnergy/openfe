@@ -8,12 +8,14 @@ bound-state conformation whilst the ligand is alchemically decoupled, so that
 the non-interacting end state does not sample conformers that the interacting
 end state never visits.
 
-Because a decoupled ligand does not interact with its environment, the free
-energy of switching such a restraint on in the non-interacting end state is a
-property of the isolated molecule alone. Applied identically in the complex and
-solvent legs, the contribution therefore cancels in the resulting ddG and no
-standard state correction is required. See
-:class:`DihedralRestraintGeometry` for the conditions this relies on.
+The restraint is ramped on whilst the ligand is still fully interacting and
+held on through the non-interacting end state. The confined non-interacting
+end state is common to the complex and solvent legs, so that contribution
+cancels in the ddG. The work of applying the restraint to the fully
+interacting ligand does not cancel: it is the conformational penalty between
+the restrained and unrestrained ensembles, and is computed by the ramp
+windows in each leg. Expect it to be small in the complex, where the target
+angles come from the bound pose, and possibly large in solvent.
 """
 
 import logging
@@ -430,46 +432,45 @@ def get_dihedral_restraint_geometry(
 
 
 def validate_against_boresch_geometry(
-    dihedral_geometry: DihedralRestraintGeometry,
+    rdmol: Chem.Mol,
+    torsion_atoms: list[tuple[int, int, int, int]],
     boresch_guest_atoms: list[int],
 ) -> None:
     """
-    Check that no restrained dihedral shares a central bond with one of the
-    dihedrals of a Boresch restraint on the same ligand.
+    Check that the Boresch restraint's guest anchors all lie within a single
+    rigid fragment of the ligand, i.e. that no restrained dihedral lies
+    between any two of them.
 
-    If it does, the Boresch restraint acts on the ligand's internal
-    conformation and the decoupled ligand is no longer environment
-    independent, which breaks the cancellation of the dihedral restraint
-    contribution between the complex and solvent legs.
+    If one does, the Boresch restraint acts on the ligand's internal
+    conformation in the complex leg but not in the solvent leg, and the
+    dihedral restraint contribution no longer cancels between the two.
 
-    Parameters
-    ----------
-    dihedral_geometry : DihedralRestraintGeometry
-      The dihedral restraint geometry to check.
-    boresch_guest_atoms : list[int]
-      The ordered guest atoms (L1, L2, L3) of the Boresch restraint, as
-      indices into the full OpenMM System.
-
-    Raises
-    ------
-    ValueError
-      If a restrained dihedral shares a central bond with the Boresch
-      restraint's phi_B or phi_C dihedrals.
+    All indices are indices into ``rdmol``.
     """
-    guest_bonds = {
-        frozenset((boresch_guest_atoms[0], boresch_guest_atoms[1])),
-        frozenset((boresch_guest_atoms[1], boresch_guest_atoms[2])),
+    restrained_bonds = [
+        rdmol.GetBondBetweenAtoms(quartet[1], quartet[2]).GetIdx()
+        for quartet in torsion_atoms
+    ]
+    if not restrained_bonds:
+        return
+
+    fragmented = Chem.FragmentOnBonds(rdmol, restrained_bonds, addDummies=False)
+    fragment_ids = Chem.GetMolFrags(fragmented, asMols=False)
+    atom_fragment = {
+        idx: fragment
+        for fragment, idxs in enumerate(fragment_ids)
+        for idx in idxs
     }
-    for quartet in dihedral_geometry.torsion_atoms:
-        central_bond = frozenset((quartet[1], quartet[2]))
-        if central_bond in guest_bonds:
-            errmsg = (
-                f"The restrained dihedral {quartet} shares its central bond "
-                f"with the Boresch restraint guest atoms {boresch_guest_atoms}. "
-                "The Boresch restraint would then act on the ligand's internal "
-                "conformation in the complex leg but not in the solvent leg, so "
-                "the dihedral restraint contribution would no longer cancel "
-                "between legs. Pick Boresch guest anchors within a rigid "
-                "fragment, or exclude this bond from the dihedral restraints."
-            )
-            raise ValueError(errmsg)
+
+    anchor_fragments = {atom_fragment[idx] for idx in boresch_guest_atoms}
+    if len(anchor_fragments) > 1:
+        errmsg = (
+            f"The Boresch restraint guest anchors {boresch_guest_atoms} do not all "
+            "lie within one rigid fragment of the ligand: a restrained dihedral lies "
+            "between them. The Boresch restraint would then act on the ligand's "
+            "internal conformation in the complex leg but not in the solvent leg, so "
+            "the dihedral restraint contribution would no longer cancel between the "
+            "legs. Pick guest anchors within a single rigid fragment, or exclude the "
+            "intervening bond from the dihedral restraints."
+        )
+        raise ValueError(errmsg)

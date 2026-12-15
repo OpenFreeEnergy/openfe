@@ -52,9 +52,13 @@ from rdkit import Chem
 
 from openfe.protocols.restraint_utils.geometry import (
     DihedralRestraintGeometry,
+    format_torsion_selection_report,
     get_dihedral_restraint_geometry,
+    report_torsion_selection,
+    select_restrained_torsions,
     validate_against_boresch_geometry,
 )
+
 from openfe.protocols.restraint_utils.openmm.omm_restraints import DihedralRestraint
 from openfe.protocols.restraint_utils.settings import DihedralRestraintSettings
 
@@ -85,6 +89,8 @@ from ..openmm_utils import (
 )
 from ..openmm_utils.mdtraj_utils import mdtraj_from_openmm
 from .utils import SepTopParameterState
+
+
 
 logger = logging.getLogger(__name__)
 
@@ -369,23 +375,49 @@ class BaseSepTopSetupUnit(gufe.ProtocolUnit, SepTopUnitMixin):
           The restraint geometry and the restraint force supplier.
         """
 
-        target_angles = None
+        if restraint_settings.torsion_ids is not None:
+            selected_torsions = restraint_settings.torsion_ids
+        else:
+            report = report_torsion_selection(
+                rdmol=rdmol,
+                exclude_degenerate_rotors=restraint_settings.exclude_degenerate_rotors,
+                exclude_conjugated_carbonyls=restraint_settings.exclude_conjugated_carbonyls,
+            )
+            selected_torsions = [entry["torsion"] for entry in report if entry["restrained"]]
+            logger.info(
+                "Selected %d of %d candidate rotors for dihedral restraints:\n%s",
+                len(selected_torsions),
+                len(report),
+                format_torsion_selection_report(rdmol, report),
+            )
+
+        if boresch_guest_atoms is not None:
+            try:
+                guest_in_ligand = [ligand_idxs.index(idx) for idx in boresch_guest_atoms]
+            except ValueError:
+                errmsg = (
+                    f"Boresch guest atoms {boresch_guest_atoms} are not all in the "
+                    f"ligand atom indices {ligand_idxs}; the two restraints are "
+                    "indexed against different systems"
+                )
+                raise ValueError(errmsg) from None
+            validate_against_boresch_geometry(
+                rdmol=rdmol,
+                torsion_atoms=selected_torsions,
+                boresch_guest_atoms=guest_in_ligand,
+            )
 
         if restraint_settings.target_angles is not None:
             target_angles = [angle.to("radians").m for angle in restraint_settings.target_angles]
+        else:
+            target_angles = None
 
         geom = get_dihedral_restraint_geometry(
-            rdmol = rdmol,
-            ligand_idxs = ligand_idxs,
-            torsion_atoms = restraint_settings.torsion_ids,
-            target_angles = target_angles,
-            exclude_degenerate_rotors = restraint_settings.exclude_degenerate_rotors,
-            exclude_conjugated_carbonyls = restraint_settings.exclude_conjugated_carbonyls,
+            rdmol=rdmol,
+            ligand_idxs=ligand_idxs,
+            torsion_atoms=selected_torsions,
+            target_angles=target_angles,
         )
-
-
-        if boresch_guest_atoms is not None:
-            validate_against_boresch_geometry(geom, boresch_guest_atoms)
 
         return geom, DihedralRestraint(restraint_settings)
 

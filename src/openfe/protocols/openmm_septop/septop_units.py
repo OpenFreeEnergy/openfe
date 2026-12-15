@@ -1364,12 +1364,14 @@ class SepTopSolventRunUnit(SepTopSolventMixin, BaseSepTopRunUnit):
         lambdas["lambda_restraints_A"] = [1.0] * n_windows
         lambdas["lambda_restraints_B"] = [1.0] * n_windows
 
-        lambdas["lambda_dihedral_restraints_A"] = settings[
-            "lambda_settings"
-        ].lambda_dihedral_restraints_A
-        lambdas["lambda_dihedral_restraints_B"] = settings[
-            "lambda_settings"
-        ].lambda_dihedral_restraints_B
+        if settings["dihedral_restraint_settings_A"] is not None:
+            lambdas["lambda_dihedral_restraints_A"] = settings[
+                "lambda_settings"
+            ].lambda_dihedral_restraints_A
+        if settings["dihedral_restraint_settings_B"] is not None:
+            lambdas["lambda_dihedral_restraints_B"] = settings[
+                "lambda_settings"
+            ].lambda_dihedral_restraints_B
 
         return lambdas
 
@@ -1407,12 +1409,14 @@ class SepTopComplexRunUnit(SepTopComplexMixin, BaseSepTopRunUnit):
         lambdas["lambda_restraints_A"] = lambda_restraints_A
         lambdas["lambda_restraints_B"] = lambda_restraints_B
 
-        lambdas["lambda_dihedral_restraints_A"] = settings[
-            "lambda_settings"
-        ].lambda_dihedral_restraints_A
-        lambdas["lambda_dihedral_restraints_B"] = settings[
-            "lambda_settings"
-        ].lambda_dihedral_restraints_B
+        if settings["dihedral_restraint_settings_A"] is not None:
+            lambdas["lambda_dihedral_restraints_A"] = settings[
+                "lambda_settings"
+            ].lambda_dihedral_restraints_A
+        if settings["dihedral_restraint_settings_B"] is not None:
+            lambdas["lambda_dihedral_restraints_B"] = settings[
+                "lambda_settings"
+            ].lambda_dihedral_restraints_B
 
         return lambdas
 

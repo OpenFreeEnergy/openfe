@@ -18,6 +18,7 @@ from openmm import (
     CustomBondForce,
     CustomCompoundBondForce,
     CustomNonbondedForce,
+    CustomTorsionForce,
     HarmonicAngleForce,
     HarmonicBondForce,
     MonteCarloBarostat,
@@ -381,7 +382,10 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
         dry=True, scratch_basepath=tmp_path, shared_basepath=tmp_path
     )
     pdb = md.load_pdb(tmp_path / "topology.pdb")
-    assert pdb.n_atoms == 1762
+    # 37 ligand atoms + 594 waters + the 6 DUM atoms appended for the
+    # solvent-leg Boresch restraints. Was 1762 (575 waters, no dummies) on main,
+    # before ligand B stopped being offset ahead of solvation.
+    assert pdb.n_atoms == 1825
     assert solv_setup_output["alchemical_resnames"] == ["LIG", "LIG"]
 
     pdb_file = openmm.app.pdbfile.PDBFile(str(solv_setup_output["topology"]))
@@ -404,7 +408,7 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     assert pdb.n_atoms == 37
 
     # Test the solvent system
-    assert len(alchem_system.getForces()) == 15
+    assert len(alchem_system.getForces()) == 17
     _assert_num_forces(alchem_system, NonbondedForce, 1)
     _assert_num_forces(alchem_system, CustomNonbondedForce, 4)
     _assert_num_forces(alchem_system, CustomBondForce, 4)
@@ -413,6 +417,8 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     _assert_num_forces(alchem_system, PeriodicTorsionForce, 1)
     _assert_num_forces(alchem_system, MonteCarloBarostat, 1)
     _assert_num_forces(alchem_system, CustomCompoundBondForce, 2)
+    # one per ligand for the dihedral conformational restraints
+    _assert_num_forces(alchem_system, CustomTorsionForce, 2)
 
     # Check steric forces
     for f in alchem_system.getForces():
@@ -443,7 +449,7 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     assert pdb.n_atoms == 2687
 
     # Test the complex system
-    assert len(alchem_system.getForces()) == 15
+    assert len(alchem_system.getForces()) == 17
     _assert_num_forces(alchem_system, NonbondedForce, 1)
     _assert_num_forces(alchem_system, CustomNonbondedForce, 4)
     _assert_num_forces(alchem_system, CustomBondForce, 4)
@@ -452,6 +458,8 @@ def test_dry_run_benzene_toluene(benzene_toluene_dag, tmp_path):
     _assert_num_forces(alchem_system, PeriodicTorsionForce, 1)
     _assert_num_forces(alchem_system, CustomCompoundBondForce, 2)
     _assert_num_forces(alchem_system, MonteCarloBarostat, 1)
+    # one per ligand for the dihedral conformational restraints
+    _assert_num_forces(alchem_system, CustomTorsionForce, 2)
 
     # Check steric forces
     for f in alchem_system.getForces():
@@ -1234,19 +1242,27 @@ class TestT4LXmlRegression:
 
     @staticmethod
     def test_particles(T4L_xml, T4L_septop_reference_xml):
+        # the solvent leg appends three dummy atoms per ligand for the Boresch
+        # restraints; the reference XML predates them
+        n_dummies = 6
         nr_particles = T4L_xml.getNumParticles()
         nr_particles_ref = T4L_septop_reference_xml.getNumParticles()
-        assert nr_particles == nr_particles_ref
-        particle_masses = [T4L_xml.getParticleMass(i) for i in range(nr_particles)]
+        assert nr_particles == nr_particles_ref + n_dummies
+
+        particle_masses = [
+            T4L_xml.getParticleMass(i) for i in range(nr_particles_ref)
+        ]
         particle_masses_ref = [
-            T4L_septop_reference_xml.getParticleMass(i) for i in range(nr_particles)
+            T4L_septop_reference_xml.getParticleMass(i) for i in
+            range(nr_particles_ref)
         ]
         assert particle_masses
 
-        for a, b in zip(particle_masses, particle_masses_ref):
-            assert (
-                a == b + 6
-            )  # For now just adding the 6 dummy atoms like this, need to update ref XML
+        for a, b in zip(particle_masses, particle_masses_ref, strict=True):
+            assert a == b
+
+        for i in range(nr_particles_ref, nr_particles):
+            assert T4L_xml.getParticleMass(i).value_in_unit(openmm.unit.dalton) == 0.0
 
     @staticmethod
     def test_constraints(T4L_xml, T4L_septop_reference_xml):
@@ -1275,6 +1291,9 @@ class TestA2AMembraneDryRun:
     num_complex_atoms = 39462
     num_ligand_atoms_A = 36
     num_ligand_atoms_B = 36
+    # the solvent leg appends three dummy atoms per ligand to anchor the
+    # Boresch restraints; the default "not water" output selection matches them
+    num_dummy_atoms = 6
 
     @pytest.fixture(scope="class")
     def settings(self):
@@ -1362,22 +1381,23 @@ class TestA2AMembraneDryRun:
         """
         if complexed:
             barostat_type = MonteCarloMembraneBarostat
-            self._assert_force_num(system, HarmonicBondForce, 1)
-            # Two custom bonds for the two Boresch restraints
-            self._assert_force_num(system, CustomCompoundBondForce, 2)
-            assert len(system.getForces()) == 15
         else:
-            # Extra bond in the solvent
-            self._assert_force_num(system, HarmonicBondForce, 2)
-            assert len(system.getForces()) == 14
             barostat_type = MonteCarloBarostat
 
         self._assert_force_num(system, NonbondedForce, 1)
         self._assert_force_num(system, CustomNonbondedForce, 4)
         self._assert_force_num(system, CustomBondForce, 4)
+        self._assert_force_num(system, HarmonicBondForce, 1)
         self._assert_force_num(system, HarmonicAngleForce, 1)
         self._assert_force_num(system, PeriodicTorsionForce, 1)
         self._assert_force_num(system, barostat_type, 1)
+        # two Boresch restraints: to the protein in the complex leg, to the
+        # dummy atoms in the solvent leg
+        self._assert_force_num(system, CustomCompoundBondForce, 2)
+        # one per ligand for the dihedral conformational restraints
+        self._assert_force_num(system, CustomTorsionForce, 2)
+
+        assert len(system.getForces()) == 17
 
         # Check the nonbonded force has the right contents
         nonbond = [f for f in system.getForces() if isinstance(f, NonbondedForce)]
@@ -1557,8 +1577,14 @@ class TestA2AMembraneDryRun:
             )
             self._test_cubic_vectors(solv_setup_output["alchem_restrained_system"])
 
-            # Check the alchemical indices
-            expected_indices = [i for i in range(self.num_ligand_atoms_A + self.num_ligand_atoms_B)]
+            # Check the alchemical indices: the two ligands, plus the dummy
+            # atoms appended to the end of the system
+            n_particles = solv_setup_output[
+                "alchem_restrained_system"].getNumParticles()
+            expected_indices = [
+                *range(self.num_ligand_atoms_A + self.num_ligand_atoms_B),
+                *range(n_particles - self.num_dummy_atoms, n_particles),
+            ]
             assert expected_indices == solv_setup_output["selection_indices"].tolist()
 
             # Check the non-alchemical system
@@ -1569,4 +1595,6 @@ class TestA2AMembraneDryRun:
 
             # Check the PDB
             pdb = md.load_pdb("alchemical_system.pdb")
-            assert pdb.n_atoms == (self.num_ligand_atoms_A + self.num_ligand_atoms_B)
+            assert pdb.n_atoms == (
+                    self.num_ligand_atoms_A + self.num_ligand_atoms_B + self.num_dummy_atoms
+            )

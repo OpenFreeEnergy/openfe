@@ -232,14 +232,13 @@ class DihedralRestraintSettings(BaseRestraintSettings):
     Settings to define flat-bottomed harmonic restraints on a set of a
     ligand's own dihedrals.
 
-    The restraint is intended to be fully off in the interacting end state and
-    fully on in the non-interacting end state, holding the decoupled ligand in
-    the conformation of its input pose. Because a decoupled ligand does not
-    interact with its environment, the free energy of applying the restraint
-    in the non-interacting end state is a property of the isolated molecule
-    alone. Applied identically in the complex and solvent legs, the
-    contribution therefore cancels in the resulting ddG and no standard state
-    correction is required.
+    The restraint is ramped on whilst the ligand is still fully interacting and
+    held on through the non-interacting end state. The confined non-interacting
+    end state is common to the complex and solvent legs, so that contribution
+    cancels in the ddG. The work of applying the restraint to the fully
+    interacting ligand does not cancel: it is the conformational penalty between
+    the restrained and unrestrained ensembles, and is computed by the ramp
+    windows in each leg.
     """
 
     spring_constant: SpringConstantAngularQuantity = (
@@ -249,11 +248,11 @@ class DihedralRestraintSettings(BaseRestraintSettings):
     The dihedral restraint potential spring constant, applied beyond
     ``half_width`` of the target angle.
     """
-    half_width: AngleQuantity = 0.5235987755982988 * unit.radians
+    half_width: AngleQuantity = 1.0471975511965976 * unit.radians
     """
     The half width of the flat-bottomed well, i.e. the dihedral is unrestrained
     within this angle of its target. Set to zero for a purely harmonic
-    restraint. Default 30 degrees, which is wide enough to leave a typical
+    restraint. Default 60 degrees, which is wide enough to leave a typical
     bound-state basin unperturbed whilst still blocking transitions to
     neighbouring basins.
     """
@@ -278,11 +277,11 @@ class DihedralRestraintSettings(BaseRestraintSettings):
     be trapped in one of their minima, but the minima are indistinguishable so
     there is no associated free energy error. Default True.
     """
-    exclude_conjugated_carbonyls: bool = True
+    exclude_conjugated_carbonyls: bool = False
     """
     Whether to skip amide, ester and thioester bonds. Their barriers are far
     above thermal energy so they do not interconvert on simulation timescales.
-    Default True.
+    Default False.
     """
 
     @field_validator("spring_constant", "half_width")
