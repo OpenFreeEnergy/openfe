@@ -790,7 +790,7 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
         omm_topology_A.setPeriodicBoxVectors(box_A)
         omm_topology_B.setPeriodicBoxVectors(box_B)
         omm_topology_AB.setPeriodicBoxVectors(box_A)
-        omm_system_AB.setPeriodicBoxVectors(*box_A)
+        omm_system_AB.setDefaultPeriodicBoxVectors(*box_A)
 
         # 7. Get all the right atom indices for alignments
         comp_atomids_A = self._get_atom_indices(omm_topology_A, comp_resids_A)
