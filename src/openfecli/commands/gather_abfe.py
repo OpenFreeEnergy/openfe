@@ -341,39 +341,44 @@ def gather_abfe(
     The output is a table of **tab** separated values. By default, this
     outputs to stdout, use the -o option to specify an output filepath.
     """
-    msg = "NOTICE: Gathering of ABFE results with `openfe gather-abfe` is disabled due to a bug found in error reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396).\n`gather-abfe` will be restored in openfe v1.14.0."
-    click.secho(msg, err=True, fg="red")  # fmt: skip
 
-    # msg = "WARNING! Gathering of ABFE results with `openfe gather-abfe` is an experimental feature and is subject to change in a future release of openfe."
-    # click.secho(msg, err=True, fg="yellow")  # fmt: skip
+    msg = "WARNING! Gathering of ABFE results with `openfe gather-abfe` is an experimental feature and is subject to change in a future release of openfe."
+    click.secho(msg, err=True, fg="yellow")  # fmt: skip
 
-    # # find and filter result jsons
-    # result_fns = _collect_result_jsons(results)
+    if report != "raw":
+        msg = """NOTICE: DG reports with `openfe gather-abfe` are disabled due to a bug found in error reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396).
+        `openfe gather-abfe --report=raw` is still enabled.
+        \nfull `gather-abfe` functionality will be restored in openfe v1.14.0."""
+        click.secho(msg, err=True, fg="red")  # fmt: skip
+        sys.exit(1)
 
-    # # pair legs of simulations together into dict of dicts
-    # legs = _get_legs_from_result_jsons(result_fns)
+    # find and filter result jsons
+    result_fns = _collect_result_jsons(results)
 
-    # if legs == {}:
-    #     click.secho("No results JSON files found.", err=True)
-    #     sys.exit(1)
+    # pair legs of simulations together into dict of dicts
+    legs = _get_legs_from_result_jsons(result_fns)
 
-    # # compute report
-    # report_func = {
-    #     "dg": _generate_dg,
-    #     "raw": _generate_dg_raw,
-    # }[report.lower()]
-    # df = report_func(legs, allow_partial)
+    if legs == {}:
+        click.secho("No results JSON files found.", err=True)
+        sys.exit(1)
 
-    # # write output
-    # is_output_file = isinstance(output, click.utils.LazyFile)
-    # if is_output_file:
-    #     click.echo(f"writing {report} output to '{output.name}'")
-    # if is_output_file or tsv:
-    #     df.to_csv(output, sep="\t", lineterminator="\n", index=False)
+    # compute report
+    report_func = {
+        # "dg": _generate_dg,
+        "raw": _generate_dg_raw,
+    }[report.lower()]
+    df = report_func(legs, allow_partial)
 
-    # # TODO: we can add a --pretty flag if we want this to be optional/preserve backwards compatibility
-    # else:
-    #     rich_print_to_stdout(df)
+    # write output
+    is_output_file = isinstance(output, click.utils.LazyFile)
+    if is_output_file:
+        click.echo(f"writing {report} output to '{output.name}'")
+    if is_output_file or tsv:
+        df.to_csv(output, sep="\t", lineterminator="\n", index=False)
+
+    # TODO: we can add a --pretty flag if we want this to be optional/preserve backwards compatibility
+    else:
+        rich_print_to_stdout(df)
 
 
 PLUGIN = OFECommandPlugin(command=gather_abfe, section="Results Gathering", requires_ofe=(0, 6))
