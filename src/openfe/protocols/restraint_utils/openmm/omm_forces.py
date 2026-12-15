@@ -138,6 +138,7 @@ def get_custom_torsion_force(
         force.addPerTorsionParameter(parameter)
     return force
 
+
 def add_force_in_separate_group(
     system: openmm.System,
     force: openmm.Force,

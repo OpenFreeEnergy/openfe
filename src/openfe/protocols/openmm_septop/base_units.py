@@ -50,18 +50,6 @@ from openmmtools.states import (
 )
 from rdkit import Chem
 
-from openfe.protocols.restraint_utils.geometry import (
-    DihedralRestraintGeometry,
-    format_torsion_selection_report,
-    get_dihedral_restraint_geometry,
-    report_torsion_selection,
-    select_restrained_torsions,
-    validate_against_boresch_geometry,
-)
-
-from openfe.protocols.restraint_utils.openmm.omm_restraints import DihedralRestraint
-from openfe.protocols.restraint_utils.settings import DihedralRestraintSettings
-
 import openfe
 from openfe.protocols.openmm_afe.equil_afe_settings import (
     AlchemicalSettings,
@@ -78,6 +66,16 @@ from openfe.protocols.openmm_md.plain_md_methods import PlainMDSimulationUnit
 from openfe.protocols.openmm_utils import omm_compute
 from openfe.protocols.openmm_utils.omm_settings import MultiStateAnalysisSettings, SettingsBaseModel
 from openfe.protocols.openmm_utils.serialization import deserialize
+from openfe.protocols.restraint_utils.geometry import (
+    DihedralRestraintGeometry,
+    format_torsion_selection_report,
+    get_dihedral_restraint_geometry,
+    report_torsion_selection,
+    select_restrained_torsions,
+    validate_against_boresch_geometry,
+)
+from openfe.protocols.restraint_utils.openmm.omm_restraints import DihedralRestraint
+from openfe.protocols.restraint_utils.settings import DihedralRestraintSettings
 from openfe.utils import log_system_probe, without_oechem_backend
 
 from ..openmm_utils import (
@@ -89,8 +87,6 @@ from ..openmm_utils import (
 )
 from ..openmm_utils.mdtraj_utils import mdtraj_from_openmm
 from .utils import SepTopParameterState
-
-
 
 logger = logging.getLogger(__name__)
 
@@ -344,7 +340,7 @@ class BaseSepTopSetupUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         ligand_idxs: list[int],
         restraint_settings: DihedralRestraintSettings,
         boresch_guest_atoms: list[int] | None = None,
-) -> tuple[DihedralRestraintGeometry, DihedralRestraint]:
+    ) -> tuple[DihedralRestraintGeometry, DihedralRestraint]:
         """
         Get a ligand conformational restraint Geometry and OpenMM restraint
         force supplier.
@@ -420,7 +416,6 @@ class BaseSepTopSetupUnit(gufe.ProtocolUnit, SepTopUnitMixin):
         )
 
         return geom, DihedralRestraint(restraint_settings)
-
 
     def _get_alchemical_system(
         self,

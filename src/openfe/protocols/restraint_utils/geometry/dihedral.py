@@ -21,9 +21,9 @@ angles come from the bound pose, and possibly large in solvent.
 import logging
 
 import numpy as np
+from pydantic import field_validator, model_validator
 from rdkit import Chem
 from rdkit.Chem import rdMolTransforms
-from pydantic import field_validator, model_validator
 
 from .base import BaseRestraintGeometry
 
@@ -75,10 +75,7 @@ class DihedralRestraintGeometry(BaseRestraintGeometry):
 
         lines = [f"{'torsion (system indices)':>28}  {'target angle / degrees':>22}"]
         for quartet, angle in zip(self.torsion_atoms, self.target_angles, strict=True):
-            lines.append(
-                f"{'-'.join(str(idx) for idx in quartet):>28}  "
-                f"{np.rad2deg(angle):>22.1f}"
-            )
+            lines.append(f"{'-'.join(str(idx) for idx in quartet):>28}  {np.rad2deg(angle):>22.1f}")
         return "\n".join(lines)
 
     @field_validator("torsion_atoms")
@@ -146,8 +143,7 @@ def _has_heavy_substituents(bond: Chem.Bond) -> bool:
     """
     begin, end = bond.GetBeginAtom(), bond.GetEndAtom()
     return bool(
-        _heavy_neighbor_idxs(begin, end.GetIdx())
-        and _heavy_neighbor_idxs(end, begin.GetIdx())
+        _heavy_neighbor_idxs(begin, end.GetIdx()) and _heavy_neighbor_idxs(end, begin.GetIdx())
     )
 
 
@@ -166,8 +162,7 @@ def _is_degenerate_rotor(
     begin, end = bond.GetBeginAtom(), bond.GetEndAtom()
     for atom, partner in ((begin, end), (end, begin)):
         substituents = [
-            symmetry_classes[idx]
-            for idx in _heavy_neighbor_idxs(atom, partner.GetIdx())
+            symmetry_classes[idx] for idx in _heavy_neighbor_idxs(atom, partner.GetIdx())
         ]
         if len(substituents) > 1 and len(set(substituents)) == 1:
             return True
@@ -285,10 +280,9 @@ def format_torsion_selection_report(
     Render the output of :func:`report_torsion_selection` as a table, using
     element symbols and indices to name the atoms.
     """
+
     def label(idxs) -> str:
-        return "-".join(
-            f"{rdmol.GetAtomWithIdx(idx).GetSymbol()}{idx}" for idx in idxs
-        )
+        return "-".join(f"{rdmol.GetAtomWithIdx(idx).GetSymbol()}{idx}" for idx in idxs)
 
     lines = [f"{'bond':>12}  {'torsion':>20}  {'restrained':>10}  reason"]
     for entry in report:
@@ -412,14 +406,12 @@ def get_dihedral_restraint_geometry(
     if target_angles is None:
         conformer = rdmol.GetConformer(conformer_id)
         target_angles = [
-            rdMolTransforms.GetDihedralRad(conformer, *quartet)
-            for quartet in torsion_atoms
+            rdMolTransforms.GetDihedralRad(conformer, *quartet) for quartet in torsion_atoms
         ]
 
     # wrap into (-pi, pi] so that serialised geometries compare cleanly
     target_angles = [
-        float(angle - np.floor(angle / (2 * np.pi) + 0.5) * (2 * np.pi))
-        for angle in target_angles
+        float(angle - np.floor(angle / (2 * np.pi) + 0.5) * (2 * np.pi)) for angle in target_angles
     ]
 
     return DihedralRestraintGeometry(
@@ -448,19 +440,14 @@ def validate_against_boresch_geometry(
     All indices are indices into ``rdmol``.
     """
     restrained_bonds = [
-        rdmol.GetBondBetweenAtoms(quartet[1], quartet[2]).GetIdx()
-        for quartet in torsion_atoms
+        rdmol.GetBondBetweenAtoms(quartet[1], quartet[2]).GetIdx() for quartet in torsion_atoms
     ]
     if not restrained_bonds:
         return
 
     fragmented = Chem.FragmentOnBonds(rdmol, restrained_bonds, addDummies=False)
     fragment_ids = Chem.GetMolFrags(fragmented, asMols=False)
-    atom_fragment = {
-        idx: fragment
-        for fragment, idxs in enumerate(fragment_ids)
-        for idx in idxs
-    }
+    atom_fragment = {idx: fragment for fragment, idxs in enumerate(fragment_ids) for idx in idxs}
 
     anchor_fragments = {atom_fragment[idx] for idx in boresch_guest_atoms}
     if len(anchor_fragments) > 1:

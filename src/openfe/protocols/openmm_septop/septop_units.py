@@ -552,7 +552,7 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
         ligand_B_inxs_B: list[int],
         protein_inxs: list[int],
         settings: dict[str, SettingsBaseModel],
-        ) -> tuple[
+    ) -> tuple[
         Quantity,
         Quantity,
         openmm.System,
@@ -560,7 +560,6 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
         geometry.DihedralRestraintGeometry,
         geometry.HostGuestRestraintGeometry,
         geometry.HostGuestRestraintGeometry,
-
     ]:
         """
         Adds Boresch restraints to the system.
@@ -681,32 +680,30 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
         # dihedrals to the same angles without either leg depending on the
         # other, which is what makes the contribution cancel between them.
         dihedral_geom_A, dihedral_restraint_A = self._get_dihedral_restraint(
-            rdmol = rdmol_A,
-            ligand_idxs = ligand_A_inxs,
-            restraint_settings = settings["dihedral_restraint_settings_A"],
-            boresch_guest_atoms = rest_geom_A.guest_atoms,
+            rdmol=rdmol_A,
+            ligand_idxs=ligand_A_inxs,
+            restraint_settings=settings["dihedral_restraint_settings_A"],
+            boresch_guest_atoms=rest_geom_A.guest_atoms,
         )
         dihedral_geom_B, dihedral_restraint_B = self._get_dihedral_restraint(
-            rdmol = rdmol_B,
-            ligand_idxs = ligand_B_inxs,
-            restraint_settings = settings["dihedral_restraint_settings_B"],
-            boresch_guest_atoms = rest_geom_B.guest_atoms,
+            rdmol=rdmol_B,
+            ligand_idxs=ligand_B_inxs,
+            restraint_settings=settings["dihedral_restraint_settings_B"],
+            boresch_guest_atoms=rest_geom_B.guest_atoms,
         )
         dihedral_restraint_A.add_force(
             thermodynamic_state,
             dihedral_geom_A,
-            controlling_parameter_name = "lambda_dihedral_restraints_A",
+            controlling_parameter_name="lambda_dihedral_restraints_A",
         )
         dihedral_restraint_B.add_force(
             thermodynamic_state,
             dihedral_geom_B,
-            controlling_parameter_name = "lambda_dihedral_restraints_B",
+            controlling_parameter_name="lambda_dihedral_restraints_B",
         )
 
         if self.verbose:
-            self.logger.info(
-                f"ligand A dihedral restraints:\n{dihedral_geom_A.summarise()}"
-            )
+            self.logger.info(f"ligand A dihedral restraints:\n{dihedral_geom_A.summarise()}")
             self.logger.info(f"ligand B dihedral restraints:\n{dihedral_geom_B.summarise()}")
 
         # Get the standard state correction as a unit.Quantity

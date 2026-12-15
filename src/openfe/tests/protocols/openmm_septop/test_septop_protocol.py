@@ -1249,12 +1249,9 @@ class TestT4LXmlRegression:
         nr_particles_ref = T4L_septop_reference_xml.getNumParticles()
         assert nr_particles == nr_particles_ref + n_dummies
 
-        particle_masses = [
-            T4L_xml.getParticleMass(i) for i in range(nr_particles_ref)
-        ]
+        particle_masses = [T4L_xml.getParticleMass(i) for i in range(nr_particles_ref)]
         particle_masses_ref = [
-            T4L_septop_reference_xml.getParticleMass(i) for i in
-            range(nr_particles_ref)
+            T4L_septop_reference_xml.getParticleMass(i) for i in range(nr_particles_ref)
         ]
         assert particle_masses
 
@@ -1579,8 +1576,7 @@ class TestA2AMembraneDryRun:
 
             # Check the alchemical indices: the two ligands, plus the dummy
             # atoms appended to the end of the system
-            n_particles = solv_setup_output[
-                "alchem_restrained_system"].getNumParticles()
+            n_particles = solv_setup_output["alchem_restrained_system"].getNumParticles()
             expected_indices = [
                 *range(self.num_ligand_atoms_A + self.num_ligand_atoms_B),
                 *range(n_particles - self.num_dummy_atoms, n_particles),
@@ -1596,5 +1592,5 @@ class TestA2AMembraneDryRun:
             # Check the PDB
             pdb = md.load_pdb("alchemical_system.pdb")
             assert pdb.n_atoms == (
-                    self.num_ligand_atoms_A + self.num_ligand_atoms_B + self.num_dummy_atoms
+                self.num_ligand_atoms_A + self.num_ligand_atoms_B + self.num_dummy_atoms
             )

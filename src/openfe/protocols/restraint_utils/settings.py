@@ -227,6 +227,7 @@ class BoreschRestraintSettings(BaseRestraintSettings):
             )
             raise ValueError(errmsg)
 
+
 class DihedralRestraintSettings(BaseRestraintSettings):
     """
     Settings to define flat-bottomed harmonic restraints on a set of a
