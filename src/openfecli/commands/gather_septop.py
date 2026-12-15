@@ -436,7 +436,7 @@ def gather_septop(
     The output is a table of **tab** separated values. By default, this
     outputs to stdout, use the -o option to specify an output filepath.
     """
-    msg = "NOTICE: Gathering of SepTop results with `openfe gather-septop` is disabled due to a bug found in error reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396). `gather-septop` will be restored in openfe v1.14.0."
+    msg = "NOTICE: Gathering of SepTop results with `openfe gather-septop` is disabled due to a bug found in error reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396).\n`gather-septop` will be restored in openfe v1.14.0."
     click.secho(msg, err=True, fg="red")  # fmt: skip
 
     # msg = "WARNING! Gathering of SepTop results with `openfe gather-septop` is an experimental feature and is subject to change in a future release of openfe."
