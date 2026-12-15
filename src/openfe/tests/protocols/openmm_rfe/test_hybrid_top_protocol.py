@@ -28,6 +28,7 @@ from openmm import (
     MonteCarloBarostat,
     MonteCarloMembraneBarostat,
     NonbondedForce,
+    Vec3,
     XmlSerializer,
     app,
 )
@@ -2036,6 +2037,47 @@ def test_get_alchemical_waters_no_waters(
         )
 
 
+def test_get_alchemical_waters_periodic_distance():
+    """
+    Make sure that the periodic distance is used when selecting alchemical waters
+    """
+    # create a fake topology with a ligand and a water molecule which is close to the ligand in periodic space
+    top = app.Topology()
+    chain = top.addChain()
+
+    # make a single atom ligand
+    ligand = top.addResidue("LIG", chain)
+    top.addAtom("C", app.element.carbon, ligand)
+
+    # add water with the correct residue and atom names
+    water = top.addResidue("HOH", chain)
+    top.addAtom("O", app.element.oxygen, water)
+    top.addAtom("H1", app.element.hydrogen, water)
+    top.addAtom("H2", app.element.hydrogen, water)
+
+    top.setPeriodicBoxVectors(
+        (
+            Vec3(2, 0, 0) * omm_unit.nanometer,
+            Vec3(0, 2, 0) * omm_unit.nanometer,
+            Vec3(0, 0, 2) * omm_unit.nanometer,
+        )
+    )
+    xyz = np.array(
+        [
+            [0.05, 0.00, 0.0],  # ligand
+            # water oxygen, far away in absolute space, but close in periodic space
+            [1.95, 0.00, 0.0],
+            [1.96, 0.09, 0.0],
+            [1.96, -0.09, 0.0],
+        ]
+    )
+
+    with pytest.raises(ValueError, match="There are no waters"):
+        _ = topologyhelpers.get_alchemical_waters(
+            top, xyz * unit.nanometer, 1, 0.8 * unit.nanometer
+        )
+
+
 def test_handle_alchemwats_incorrect_count(
     benzene_solvent_openmm_system,
 ):
@@ -2265,6 +2307,18 @@ def test_dry_run_alchemwater_solvent(benzene_to_benzoic_mapping, solv_settings, 
     assert len(htf._atom_classes["unique_new_atoms"]) == 3
     assert len(htf._atom_classes["unique_old_atoms"]) == 1
 
+    # check the intended alchemical water residues were selected
+    water_resids = set(results["alchemical_water_residue_indices"])
+    htop = htf.hybrid_topology
+    chosen_water = set(
+        [
+            htop.atom(i).residue.index
+            for i in sorted(htf._atom_classes["core_atoms"])
+            if htop.atom(i).residue.is_water
+        ]
+    )
+    assert water_resids == chosen_water
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
@@ -2334,6 +2388,19 @@ def test_setup_complex_alchemwater_totcharge(
     assert len(htf._atom_classes["core_atoms"]) == core_atoms
     assert len(htf._atom_classes["unique_new_atoms"]) == new_uniq
     assert len(htf._atom_classes["unique_old_atoms"]) == old_uniq
+
+    if correction:
+        # check the intended alchemical water residues were selected
+        water_resids = set(setup_results["alchemical_water_residue_indices"])
+        htop = htf.hybrid_topology
+        chosen_water = set(
+            [
+                htop.atom(i).residue.index
+                for i in sorted(htf._atom_classes["core_atoms"])
+                if htop.atom(i).residue.is_water
+            ]
+        )
+        assert water_resids == chosen_water
 
 
 def test_structural_analysis_error(tmp_path):
