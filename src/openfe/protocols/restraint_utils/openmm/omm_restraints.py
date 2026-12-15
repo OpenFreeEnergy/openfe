@@ -127,6 +127,7 @@ class BaseRestraints(abc.ABC):
             errmsg = f"Incorrect geometry class type {geometry.__class__.__qualname__} passed through expected a `{self._geometry_cls.__qualname__}` instance"
             raise ValueError(errmsg)
 
+
 class BaseHostGuestRestraints(BaseRestraints):
     """
     An abstract base class for defining objects that apply a restraint between
@@ -694,6 +695,7 @@ class BoreschRestraint(BaseHostGuestRestraints):
 
         return dG
 
+
 class DihedralRestraint(BaseRestraints):
     """
     A class to add flat-bottomed harmonic restraints on a ligand's own
@@ -722,10 +724,10 @@ class DihedralRestraint(BaseRestraints):
     _geometry_cls = DihedralRestraintGeometry
 
     def add_force(
-            self,
-            thermodynamic_state: ThermodynamicState,
-            geometry: DihedralRestraintGeometry,
-            controlling_parameter_name: str,
+        self,
+        thermodynamic_state: ThermodynamicState,
+        geometry: DihedralRestraintGeometry,
+        controlling_parameter_name: str,
     ) -> None:
         """
         Method for in-place adding the dihedral restraint CustomTorsionForce
@@ -753,11 +755,11 @@ class DihedralRestraint(BaseRestraints):
         thermodynamic_state.system = system
 
     def add_force_to_system(
-            self,
-            system: openmm.System,
-            geometry: DihedralRestraintGeometry,
-            controlling_parameter_name: str,
-            is_periodic: bool,
+        self,
+        system: openmm.System,
+        geometry: DihedralRestraintGeometry,
+        controlling_parameter_name: str,
+        is_periodic: bool,
     ) -> None:
         """
         Method for in-place adding the dihedral restraint CustomTorsionForce

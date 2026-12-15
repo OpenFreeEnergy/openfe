@@ -42,7 +42,7 @@ from openfe.protocols.openmm_utils.omm_settings import (
 from openfe.protocols.restraint_utils.settings import (
     BaseRestraintSettings,
     BoreschRestraintSettings,
-    DihedralRestraintSettings
+    DihedralRestraintSettings,
 )
 
 
@@ -233,16 +233,13 @@ class LambdaSettings(SettingsBaseModel):
     @model_validator(mode="after")
     def dihedral_restraints_on_whilst_decoupled(self):
         for label, elec, vdw, dihedral in (
-                ("A", self.lambda_elec_A, self.lambda_vdw_A,
-                 self.lambda_dihedral_restraints_A),
-                ("B", self.lambda_elec_B, self.lambda_vdw_B,
-                 self.lambda_dihedral_restraints_B),
+            ("A", self.lambda_elec_A, self.lambda_vdw_A, self.lambda_dihedral_restraints_A),
+            ("B", self.lambda_elec_B, self.lambda_vdw_B, self.lambda_dihedral_restraints_B),
         ):
             for window, (elec_value, vdw_value, dihedral_value) in enumerate(
-                    zip(elec, vdw, dihedral, strict=True)
+                zip(elec, vdw, dihedral, strict=True)
             ):
-                if (
-                        elec_value > 0.0 or vdw_value > 0.0) and dihedral_value != 1.0:
+                if (elec_value > 0.0 or vdw_value > 0.0) and dihedral_value != 1.0:
                     errmsg = (
                         f"lambda_dihedral_restraints_{label} must be 1.0 in every window "
                         f"where ligand {label} is not fully interacting, otherwise the "
