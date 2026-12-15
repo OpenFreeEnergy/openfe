@@ -4,6 +4,33 @@ Changelog
 
 .. current developments
 
+v1.13.2
+====================
+
+**Added:**
+
+* A helper method ``MultistateEquilFEAnalysis.get_free_energy`` to extract the free energy difference and uncertainty from an MBAR object (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
+
+**Changed:**
+
+* ``MultistateEquilFEAnalysis`` now uses the same MBAR solve for both the free energy estimate and the overlap matrix (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
+* SepTop and ABFE ligand RMSD is now computed over heavy atoms only, avoiding very long analysis times for ligands with many methyl groups (PR #2379).
+
+**Removed:**
+
+* Temporarily removed: DG reporting ``openfe gather-abfe`` and DG and DDG reporting ``openfe gather-septop`` are disabled due to a bug found in uncertainty reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396). Please note that free energy estimates were not affected.
+  ``--report=raw`` remains enabled for both ``gather-abfe`` and ``gather-septop``.
+  Full functionality will be restored in v1.14.0 (`PR # 2415 <https://github.com/OpenFreeEnergy/openfe/pull/2415/>_`).
+* Removed ``MultistateEquilFEAnalysis.get_equil_free_energy`` (`PR #2383 <https://github.com/OpenFreeEnergy/openfe/pull/2383>`_).
+
+**Fixed:**
+
+* The SepTop complex setup unit now correctly passes the pre-equilibrated box vectors to the simulation unit, this should reduce the number of random simulation crashes due to mismatched box vectors (`PR #2409 <https://github.com/OpenFreeEnergy/openfe/pull/2409>`_).
+* The intended co-alchemical water is now made alchemical in the ``RelativeHybridTopologyProtocol``, this was previously off by one in the residue index resulting in the wrong water being chosen which could be closer than the cutoff  (`PR #2408 <https://github.com/OpenFreeEnergy/openfe/pull/2408>`_).
+* The co-alchemical water selection method now correctly uses periodic distances to select candidate water molecules.
+
+
+
 v1.13.1
 ====================
 
