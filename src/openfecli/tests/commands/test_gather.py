@@ -480,32 +480,40 @@ def abfe_result_dir() -> pathlib.Path:
 
 
 class TestGatherABFE:
+    enabled_reports = ["raw"]
+
     @pytest.mark.parametrize("report", ["raw", "dg"])
     @pytest.mark.parametrize("protocol_type", ["single_unit", "multiple_units"])
     def test_abfe_full_results(self, abfe_result_dir, report, protocol_type, file_regression):
+        enabled = report in self.enabled_reports
         results_dir = abfe_result_dir / f"abfe_results_{protocol_type}"
         results = [str(results_dir / f"results_{i}") for i in range(3)]
         args = ["--report", report]
         runner = CliRunner()
         cli_result = runner.invoke(gather_abfe, results + args + ["--tsv"])
+        assert "WARNING! Gathering of ABFE results with" in cli_result.stderr
 
-        assert_click_success(cli_result)
-        assert "WARNING! Gathering of ABFE results" in cli_result.stderr
-
-        file_regression.check(cli_result.stdout, extension=".tsv")
+        if enabled:
+            assert_click_success(cli_result)
+            file_regression.check(cli_result.stdout, extension=".tsv")
+        else:
+            assert "NOTICE: DG reports" in cli_result.stderr
 
     @pytest.mark.parametrize("report", ["raw", "dg"])
     @pytest.mark.parametrize("protocol_type", ["single_unit", "multiple_units"])
     def test_abfe_single_repeat(self, abfe_result_dir, report, protocol_type, file_regression):
+        enabled = report in self.enabled_reports
         results_dir = str(abfe_result_dir / f"abfe_results_{protocol_type}" / "results_0")
         args = ["--report", report]
         runner = CliRunner()
         cli_result = runner.invoke(gather_abfe, [results_dir] + args + ["--tsv"])
+        assert "WARNING! Gathering of ABFE results with" in cli_result.stderr
 
-        assert_click_success(cli_result)
-        assert "WARNING! Gathering of ABFE results" in cli_result.stderr
-
-        file_regression.check(cli_result.stdout, extension=".tsv")
+        if enabled:
+            assert_click_success(cli_result)
+            file_regression.check(cli_result.stdout, extension=".tsv")
+        else:
+            assert "NOTICE: DG reports" in cli_result.stderr
 
 
 @pytest.fixture
@@ -526,28 +534,36 @@ class TestGatherSepTop:
       was changed in openfe v1.11
     """
 
+    enabled_reports = ["raw"]
+
     @pytest.mark.parametrize("version", ["current", "pre_openfe_v1.11"])
     @pytest.mark.parametrize("report", ["raw", "ddg", "dg"])
     def test_septop_full_results(self, version, septop_result_dir, report, file_regression):
+        enabled = report in self.enabled_reports
         results = [str(septop_result_dir / version / f"results_{i}") for i in range(3)]
         args = ["--report", report]
         runner = CliRunner()
         cli_result = runner.invoke(gather_septop, results + args + ["--tsv"])
+        assert "WARNING! Gathering of SepTop results with" in cli_result.stderr
 
-        assert_click_success(cli_result)
-        assert "WARNING! Gathering of SepTop results" in cli_result.stderr
-
-        file_regression.check(cli_result.stdout, extension=".tsv")
+        if enabled:
+            assert_click_success(cli_result)
+            file_regression.check(cli_result.stdout, extension=".tsv")
+        else:
+            assert "NOTICE: DG and DDG reports" in cli_result.stderr
 
     @pytest.mark.parametrize("version", ["current", "pre_openfe_v1.11"])
     @pytest.mark.parametrize("report", ["raw", "ddg", "dg"])
     def test_septop_single_repeat(self, version, septop_result_dir, report, file_regression):
+        enabled = report in self.enabled_reports
         results = [str(septop_result_dir / version / "results_0")]
         args = ["--report", report]
         runner = CliRunner()
         cli_result = runner.invoke(gather_septop, results + args + ["--tsv"])
+        assert "WARNING! Gathering of SepTop results with" in cli_result.stderr
 
-        assert_click_success(cli_result)
-        assert "WARNING! Gathering of SepTop results" in cli_result.stderr
-
-        file_regression.check(cli_result.stdout, extension=".tsv")
+        if enabled:
+            assert_click_success(cli_result)
+            file_regression.check(cli_result.stdout, extension=".tsv")
+        else:
+            assert "NOTICE: DG and DDG reports" in cli_result.stderr
