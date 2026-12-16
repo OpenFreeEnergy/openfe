@@ -38,10 +38,10 @@ jobs:
           init-shell: bash
 
       - name: "install extra deps"
-        run: pip install wheel twine readme-renderer build
+        run: pip install wheel twine readme-renderer pipx
 
       - name: "build sdist"
-        run: python -m build --sdist --outdir dist
+        run: pipx run build --sdist --outdir dist
 
       - name: "check package build"
         run: |
