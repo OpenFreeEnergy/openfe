@@ -40,7 +40,8 @@ class AbsoluteProtocolResultMixin:
         if any(
             len(pur_list) > 2
             for pur_list in itertools.chain(
-                self.data[self.bound_state].values(), self.data[self.unbound_state].values()
+                self.data.get(self.bound_state, {}).values(),
+                self.data.get(self.unbound_state, {}).values(),
             )
         ):
             raise NotImplementedError("Can't stitch together results yet")
@@ -297,15 +298,6 @@ class AbsoluteProtocolResultMixin:
 
         return indices
 
-
-class AbsoluteSolvationProtocolResult(gufe.ProtocolResult, AbsoluteProtocolResultMixin):
-    """
-    Protocol results with the output of a AbsoluteSolvationProtocol
-    """
-
-    bound_state = "solvent"
-    unbound_state = "vacuum"
-
     def get_individual_estimates(self) -> dict[str, list[tuple[Quantity, Quantity]]]:
         """
         Get the individual estimate of the free energies.
@@ -313,234 +305,219 @@ class AbsoluteSolvationProtocolResult(gufe.ProtocolResult, AbsoluteProtocolResul
         Returns
         -------
         dGs : dict[str, list[tuple[openff.units.Quantity, openff.units.Quantity]]]
-          A dictionary, keyed `solvent` and `vacuum` for each leg
-          of the thermodynamic cycle, with lists of tuples containing
-          the individual free energy estimates and associated MBAR
-          uncertainties for each repeat of that simulation type.
-        """
-        dGs = {}
-
-        for state in [self.bound_state, self.unbound_state]:
-            state_dGs = [
-                (pus[0].outputs["unit_estimate"], pus[0].outputs["unit_estimate_error"])
-                for pus in self.data[state].values()
-            ]
-            dGs[state] = state_dGs
-
-        return dGs
-
-    def get_estimate(self):
-        """Get the solvation free energy estimate for this calculation.
-
-        Returns
-        -------
-        dG : openff.units.Quantity
-          The solvation free energy. This is a Quantity defined with units.
-        """
-
-        def _get_average(estimates):
-            # Get the unit value of the first value in the estimates
-            u = estimates[0][0].u
-            # Loop through estimates and get the free energy values
-            # in the unit of the first estimate
-            dGs = [i[0].to(u).m for i in estimates]
-
-            return np.average(dGs) * u
-
-        individual_estimates = self.get_individual_estimates()
-        vac_dG = _get_average(individual_estimates["vacuum"])
-        solv_dG = _get_average(individual_estimates["solvent"])
-
-        return vac_dG - solv_dG
-
-    def get_uncertainty(self):
-        """Get the solvation free energy error for this calculation.
-
-        Returns
-        -------
-        err : openff.units.Quantity
-          The unbiased standard deviation between estimates of the solvation free
-          energy. This is a Quantity defined with units.
-        """
-
-        def _get_stdev(estimates):
-            # Get the unit value of the first value in the estimates
-            u = estimates[0][0].u
-            # Loop through estimates and get the free energy values
-            # in the unit of the first estimate
-            dGs = [i[0].to(u).m for i in estimates]
-            # use the unbiased sample standard deviation (ddof=1) as the repeats are sampled from the
-            # (inaccessible) population of possible repeats.
-            std = np.std(dGs, ddof=1)
-            if np.isnan(std):
-                std = 0.0
-            return std * u
-
-        individual_estimates = self.get_individual_estimates()
-        vac_err = _get_stdev(individual_estimates["vacuum"])
-        solv_err = _get_stdev(individual_estimates["solvent"])
-
-        # return the combined error
-        return np.sqrt(vac_err**2 + solv_err**2)
-
-
-class AbsoluteBindingProtocolResult(gufe.ProtocolResult, AbsoluteProtocolResultMixin):
-    """
-    Protocol results with the output of a AbsoluteBindingProtocol.
-    """
-
-    bound_state = "complex"
-    unbound_state = "solvent"
-
-    def get_individual_estimates(
-        self,
-    ) -> dict[str, list[tuple[Quantity, Quantity]]]:
-        """
-        Get the individual estimate of the free energies.
-
-        Returns
-        -------
-        dGs : dict[str, list[tuple[openff.units.Quantity, openff.units.Quantity]]]
-          A dictionary, keyed `solvent`, `complex`, and 'standard_state'
-          representing each portion of the thermodynamic cycle,
-          with lists of tuples containing the individual free energy
-          estimates and, for 'solvent' and 'complex', the associated MBAR
-          uncertainties for each repeat of that simulation type.
+          A dictionary keyed for each leg of the thermodynamic cycle, either
+          ``solvent`` and ``vacuum`` for a solvation free energy or
+          ``complex`` and ``solvent`` for a binding free energy, along with
+          a ``{leg}_standard_state_correction`` entry for each leg.
+          Each entry is a list of tuples containing the individual
+          free energy estimate and associated MBAR uncertainty for each
+          repeat of that simulation type.
 
         Notes
         -----
-        * Standard state correction has no error and so will return a value
-          of 0.
+        * Standard state corrections have no error and so will return an
+          error value of 0.
+        * Legs for which no standard state correction was calculated
+          will have a correction of 0 kcal/mol.
         """
-        complex_dGs = []
-        correction_dGs = []
-        solv_dGs = []
+        dGs: dict[str, list[tuple[Quantity, Quantity]]] = {}
 
-        for pus in self.data["complex"].values():
-            complex_dGs.append(
-                (pus[0].outputs["unit_estimate"], pus[0].outputs["unit_estimate_error"])
-            )
-            correction_dGs.append(
-                (
-                    pus[0].outputs["standard_state_correction"],
-                    0 * offunit.kilocalorie_per_mole,  # correction has no error
+        for state in [self.bound_state, self.unbound_state]:
+            dGs[state] = []
+            dGs[f"{state}_standard_state_correction"] = []
+
+            for pus in self.data[state].values():  # type: ignore[attr-defined]
+                outputs = pus[0].outputs
+                dGs[state].append((outputs["unit_estimate"], outputs["unit_estimate_error"]))
+                # Older results may not store a correction; if it was
+                # not calculated it is equivalent to 0 kcal/mol.
+                corr = outputs.get("standard_state_correction", None)
+                if corr is None:
+                    corr = 0 * offunit.kilocalorie_per_mole
+                dGs[f"{state}_standard_state_correction"].append(
+                    (corr, 0 * offunit.kilocalorie_per_mole)  # correction has no error
                 )
-            )
 
-        for pus in self.data["solvent"].values():
-            solv_dGs.append(
-                (pus[0].outputs["unit_estimate"], pus[0].outputs["unit_estimate_error"])
-            )
-
-        return {
-            "solvent": solv_dGs,
-            "complex": complex_dGs,
-            "standard_state_correction": correction_dGs,
-        }
+        return dGs
 
     @staticmethod
-    def _add_complex_standard_state_corr(
-        complex_dG: list[tuple[Quantity, Quantity]],
-        standard_state_dG: list[tuple[Quantity, Quantity]],
+    def _get_state_combined_estimate(
+        individual_estimates: dict[str, list[tuple[Quantity, Quantity]]],
+        state: str,
     ) -> list[tuple[Quantity, Quantity]]:
         """
-        Helper method to combine the
-        complex & standard state corrections legs.
+        Helper method to combine a leg's free energy estimates with
+        their standard state corrections.
 
         Parameters
         ----------
-        complex_dG : list[tuple[openff.units.Quantity, openff.units.Quantity]]
-          The individual estimates of the complex leg,
-          where the first entry of each tuple is the dG estimate
-          and the second entry is the MBAR error.
-        standard_state_dG : list[tuple[Quantity, Quantity]]
-          The individual standard state corrections for each corresponding
-          complex leg. The first entry is the correction, the second
-          is an empty error value of 0.
+        individual_estimates : dict[str, list[tuple[openff.units.Quantity, openff.units.Quantity]]]
+          The individual estimates, as returned by
+          :meth:`get_individual_estimates`.
+        state : str
+          The thermodynamic cycle leg to combine.
 
         Returns
         -------
-        combined_dG : list[tuple[openff.units.Quantity,openff.units. Quantity]]
+        combined_dG : list[tuple[openff.units.Quantity, openff.units.Quantity]]
           A list of dG estimates & MBAR errors for the combined
-          complex & standard state correction of each repeat.
+          leg & standard state correction of each repeat.
 
         Notes
         -----
         We assume that both list of items are in the right order.
         """
         combined_dG: list[tuple[Quantity, Quantity]] = []
-        for comp, corr in zip(complex_dG, standard_state_dG):
+        for est, corr in zip(
+            individual_estimates[state],
+            individual_estimates[f"{state}_standard_state_correction"],
+            strict=True,
+        ):
             # No need to convert unit types, since pint takes care of that
             # except that mypy hates it because pint isn't typed properly...
-            # No need to add errors since there's just the one
-            combined_dG.append((comp[0] + corr[0], comp[1]))  # type: ignore[operator]
+            # No need to add errors since the correction has none
+            combined_dG.append((est[0] + corr[0], est[1]))  # type: ignore[operator]
 
         return combined_dG
 
-    def get_estimate(self) -> Quantity:
-        """Get the binding free energy estimate for this calculation.
+    @staticmethod
+    def _get_dG_magnitudes(estimates: list[tuple[Quantity, Quantity]]) -> Quantity:
+        """
+        Get the dG values of a list of estimates in the unit of the first entry.
+        """
+        u = estimates[0][0].u
+        return np.array([i[0].to(u).m for i in estimates]) * u
+
+    @classmethod
+    def compute_estimate(
+        cls,
+        individual_estimates: dict[str, list[tuple[Quantity, Quantity]]],
+        bound_state: str,
+        unbound_state: str,
+    ) -> Quantity:
+        """
+        Compute the free energy estimate from a set of individual estimates.
+
+        Parameters
+        ----------
+        individual_estimates : dict[str, list[tuple[openff.units.Quantity, openff.units.Quantity]]]
+          The individual estimates, as returned by
+          :meth:`get_individual_estimates`.
+        bound_state : str
+          The name of the leg where the alchemical species is "bound"
+          (i.e. ``complex`` for binding, ``solvent`` for solvation).
+        unbound_state : str
+          The name of the leg where the alchemical species is "unbound"
+          (i.e. ``solvent`` for binding, ``vacuum`` for solvation).
 
         Returns
         -------
         dG : openff.units.Quantity
-          The binding free energy. This is a Quantity defined with units.
+          The average free energy over repeats, defined as
+          ``dG_unbound - dG_bound``, with each leg including its standard
+          state correction.
         """
+        bound_dG = cls._get_dG_magnitudes(
+            cls._get_state_combined_estimate(individual_estimates, bound_state)
+        ).mean()  # type: ignore[attr-defined]
+        unbound_dG = cls._get_dG_magnitudes(
+            cls._get_state_combined_estimate(individual_estimates, unbound_state)
+        ).mean()  # type: ignore[attr-defined]
 
-        def _get_average(estimates):
-            # Get the unit value of the first value in the estimates
-            u = estimates[0][0].u
-            # Loop through estimates and get the free energy values
-            # in the unit of the first estimate
-            dGs = [i[0].to(u).m for i in estimates]
+        return unbound_dG - bound_dG
 
-            return np.average(dGs) * u
+    @classmethod
+    def compute_uncertainty(
+        cls,
+        individual_estimates: dict[str, list[tuple[Quantity, Quantity]]],
+        bound_state: str,
+        unbound_state: str,
+    ) -> Quantity:
+        """
+        Compute the free energy uncertainty from a set of individual estimates.
 
-        individual_estimates = self.get_individual_estimates()
-        complex_dG = _get_average(
-            self._add_complex_standard_state_corr(
-                individual_estimates["complex"],
-                individual_estimates["standard_state_correction"],
-            )
-        )
-        solv_dG = _get_average(individual_estimates["solvent"])
-
-        return -complex_dG + solv_dG
-
-    def get_uncertainty(self) -> Quantity:
-        """Get the binding free energy error for this calculation.
+        Parameters
+        ----------
+        individual_estimates : dict[str, list[tuple[openff.units.Quantity, openff.units.Quantity]]]
+          The individual estimates, as returned by
+          :meth:`get_individual_estimates`.
+        bound_state : str
+          The name of the leg where the alchemical species is "bound".
+        unbound_state : str
+          The name of the leg where the alchemical species is "unbound".
 
         Returns
         -------
         err : openff.units.Quantity
-          The unbiased standard deviation between estimates of the binding free
-          energy. This is a Quantity defined with units.
+          The unbiased standard deviations of each leg (including
+          standard state corrections) combined in quadrature.
         """
 
         def _get_stdev(estimates):
-            # Get the unit value of the first value in the estimates
-            u = estimates[0][0].u
-            # Loop through estimates and get the free energy values
-            # in the unit of the first estimate
-            dGs = [i[0].to(u).m for i in estimates]
+            dGs = cls._get_dG_magnitudes(estimates)
             # use the unbiased sample standard deviation (ddof=1) as the repeats are sampled from the
             # (inaccessible) population of possible repeats.
-            std = np.std(dGs, ddof=1)
-            if np.isnan(std):
-                std = 0.0
-            return std * u
+            if len(dGs) < 2:
+                return 0.0 * dGs.u
+            return np.std(dGs.m, ddof=1) * dGs.u
 
-        individual_estimates = self.get_individual_estimates()
-
-        complex_err = _get_stdev(
-            self._add_complex_standard_state_corr(
-                individual_estimates["complex"],
-                individual_estimates["standard_state_correction"],
-            )
+        bound_err = _get_stdev(cls._get_state_combined_estimate(individual_estimates, bound_state))
+        unbound_err = _get_stdev(
+            cls._get_state_combined_estimate(individual_estimates, unbound_state)
         )
-        solv_err = _get_stdev(individual_estimates["solvent"])
 
         # return the combined error
-        return np.sqrt(complex_err**2 + solv_err**2)
+        return np.sqrt(bound_err**2 + unbound_err**2)
+
+    def get_estimate(self) -> Quantity:
+        """Get the free energy estimate for this calculation.
+
+        Returns
+        -------
+        dG : openff.units.Quantity
+          The binding or solvation free energy.
+          This is a Quantity defined with units.
+        """
+        return self.compute_estimate(
+            self.get_individual_estimates(), self.bound_state, self.unbound_state
+        )
+
+    def get_uncertainty(self) -> Quantity:
+        """Get the free energy error for this calculation.
+
+        Returns
+        -------
+        err : openff.units.Quantity
+          The unbiased standard deviation between estimates of the
+          binding or solvation free energy, combined in quadrature
+          across legs. This is a Quantity defined with units.
+        """
+        return self.compute_uncertainty(
+            self.get_individual_estimates(), self.bound_state, self.unbound_state
+        )
+
+
+class AbsoluteSolvationProtocolResult(AbsoluteProtocolResultMixin, gufe.ProtocolResult):
+    """
+    Protocol results with the output of a AbsoluteSolvationProtocol.
+
+    The solvation free energy is obtained as ``dG_vacuum - dG_solvent``.
+    """
+
+    bound_state = "solvent"
+    unbound_state = "vacuum"
+
+
+class AbsoluteBindingProtocolResult(AbsoluteProtocolResultMixin, gufe.ProtocolResult):
+    """
+    Protocol results with the output of a AbsoluteBindingProtocol.
+
+    The binding free energy is obtained as
+    ``dG_solvent - (dG_complex + dG_standard_state_correction)``.
+    """
+
+    bound_state = "complex"
+    unbound_state = "solvent"
 
     def restraint_geometries(self) -> list[BoreschRestraintGeometry]:
         """
@@ -556,7 +533,7 @@ class AbsoluteBindingProtocolResult(gufe.ProtocolResult, AbsoluteProtocolResultM
         """
         geometries = [
             BoreschRestraintGeometry.model_validate(pus[0].outputs["restraint_geometry"])
-            for pus in self.data["complex"].values()
+            for pus in self.data[self.bound_state].values()
         ]
 
         return geometries
