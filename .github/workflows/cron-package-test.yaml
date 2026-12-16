@@ -38,20 +38,31 @@ jobs:
           init-shell: bash
 
       - name: "install extra deps"
-        run: pip install wheel twine readme-renderer build
+        run: pip install wheel twine readme-renderer pipx
+
+      # workaround from https://pipx.pypa.io/latest/how-to/troubleshoot.html#cannot-write-the-shared-pip-path-in-ci
+      - name: Set pipx paths
+        run: |
+          pipx_dir=$(mktemp -d "$RUNNER_TEMP/pipx.XXXXXX")
+          {
+            printf 'PIPX_HOME=%s/home\n' "$pipx_dir"
+            printf 'PIPX_BIN_DIR=%s/bin\n' "$pipx_dir"
+            printf 'PIPX_MAN_DIR=%s/man\n' "$pipx_dir"
+          } >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$pipx_dir" >> "$GITHUB_PATH"
 
       - name: "build sdist"
-        run: python -m build --sdist --outdir dist
+        run: pipx run build --sdist --outdir dist
 
       - name: "check package build"
         run: |
-          dist=$(ls -t1 dist/openfe-*tar.gz | head -n1)
+          dist=$(ls -t1 dist/openfe_pypi*tar.gz | head -n1)
           test -n "${dist}" || { echo "no distribution found"; exit 1; }
           twine check $dist
 
       - name: "install from source dist"
         working-directory: ./dist
-        run: python -m pip install openfe-*tar.gz
+        run: python -m pip install openfe_pypi*tar.gz
 
       - name: "run tests"
         working-directory: ./dist
