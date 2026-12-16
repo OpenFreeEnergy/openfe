@@ -169,7 +169,7 @@ jobs:
             ~/.cache/openfe
             # osx cache location
             ~/Library/Caches/openfe
-          key: pooch-ubuntu-latest-${{ steps.get-week.outputs.week }}
+          key: pooch-ubuntu-latest-v0
 
       - name: Download Test Data
         # Pooch does its own caching, and will only pull down files that are new/changed

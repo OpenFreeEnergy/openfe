@@ -1,4 +1,4 @@
-name: "cache test Data"
+name: "cache update: test data"
 on:
   workflow_dispatch:
 
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-latest"]
+        os: ["ubuntu-latest", "macos-latest"]
         python-version: ["3.14"]
 
     steps:
@@ -51,12 +51,6 @@ jobs:
           micromamba list
           pip list
 
-      # Most thorough would be to hash every file that gets changed,
-      # but we just bump the cache every week to keep it simple.
-      - name: Get Week Number
-        id: get-week
-        run: echo "week=$(/bin/date -u "+%W-%Y")" >> $GITHUB_OUTPUT
-        shell: bash
 
       - name: Restore Test Data Cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -67,7 +61,8 @@ jobs:
             ~/.cache/openfe
             # osx cache location
             ~/Library/Caches/openfe
-          key: pooch-${{ matrix.os }}-${{ steps.get-week.outputs.week }}-test
+          # bump the version number if you want to start a new cache without deleting the old
+          key: pooch-${{ matrix.os }}-v0
 
       - name: Download Test Data
         # Pooch does its own caching, and will only pull down files that are new/changed
