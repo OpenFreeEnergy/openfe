@@ -307,7 +307,7 @@ class SepTopProtocol(gufe.Protocol):
                 log_output="equil_simulation",
             ),
             solvent_simulation_settings=MultiStateSimulationSettings(
-                n_replicas=29,
+                n_replicas=23,
                 minimization_steps=5000,
                 equilibration_length=1.0 * offunit.nanosecond,
                 production_length=10.0 * offunit.nanosecond,
