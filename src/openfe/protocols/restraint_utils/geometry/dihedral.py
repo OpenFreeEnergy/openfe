@@ -135,6 +135,7 @@ def _is_conjugated_carbonyl_bond(bond: Chem.Bond) -> bool:
                 return True
     return False
 
+
 def _is_linear_centre_bond(bond: Chem.Bond) -> bool:
     """
     Whether either end of the bond is an sp (linear) centre. Rotation about
@@ -258,8 +259,8 @@ def report_torsion_selection(
 
         if _is_linear_centre_bond(bond):
             entry.update(
-                restrained = False,
-                reason = "bond to an sp centre, rotation is not a torsional degree of freedom",
+                restrained=False,
+                reason="bond to an sp centre, rotation is not a torsional degree of freedom",
             )
         elif not _has_heavy_substituents(bond):
             entry.update(
@@ -355,6 +356,7 @@ def select_restrained_torsions(
     )
     return [entry["torsion"] for entry in report if entry["restrained"]]
 
+
 #: Bond angles beyond this, in degrees, leave a dihedral numerically ill-defined.
 MAX_TORSION_BOND_ANGLE_DEG = 175.0
 
@@ -420,7 +422,6 @@ def validate_torsion_angles(
             "torsions you want with 'torsion_atoms'."
         )
         raise ValueError(errmsg)
-
 
 
 def get_dihedral_restraint_geometry(
