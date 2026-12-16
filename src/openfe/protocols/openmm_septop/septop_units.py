@@ -856,6 +856,12 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
             logger=self.logger,
         )
 
+        # update the equilibrated box vectors on the systems and topologies to ensure they are used when imaging and aligning the systems
+        omm_topology_A.setPeriodicBoxVectors(box_A)
+        omm_topology_B.setPeriodicBoxVectors(box_B)
+        omm_topology_AB.setPeriodicBoxVectors(box_A)
+        omm_system_AB.setDefaultPeriodicBoxVectors(*box_A)
+
         # 7. Get all the right atom indices for alignments
         comp_atomids_A = self._get_atom_indices(omm_topology_A, comp_resids_A)
         all_atom_ids_A = list(itertools.chain(*comp_atomids_A.values()))
@@ -933,6 +939,8 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
 
         # Update box vectors
         omm_topology_AB.setPeriodicBoxVectors(box_AB)
+        # update the box vectors in the system as these are used when creating a simulation context
+        system.setDefaultPeriodicBoxVectors(*box_AB)
 
         # Subselect system based on user inputs & write initial subsampled PDB
         sub_pdb_structure = self.shared_basepath / settings["output_settings"].output_structure
@@ -984,6 +992,7 @@ class SepTopComplexSetupUnit(SepTopComplexMixin, BaseSepTopSetupUnit):
                 "alchem_system": alchemical_system,
                 "alchem_factory": alchemical_factory,
                 "positions": equil_positions_AB,
+                "box_vectors": from_openmm(box_AB),
             }
 
         return outputs

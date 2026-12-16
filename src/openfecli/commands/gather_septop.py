@@ -436,9 +436,16 @@ def gather_septop(
     The output is a table of **tab** separated values. By default, this
     outputs to stdout, use the -o option to specify an output filepath.
     """
-
     msg = "WARNING! Gathering of SepTop results with `openfe gather-septop` is an experimental feature and is subject to change in a future release of openfe."
     click.secho(msg, err=True, fg="yellow")  # fmt: skip
+
+    if report != "raw":
+        msg = """NOTICE: DG and DDG reports with `openfe gather-septop` are disabled due to a bug found in error reporting (https://github.com/OpenFreeEnergy/openfe/issues/2396).
+        `openfe gather-septop --report=raw` is still enabled.
+        \nfull `gather-septop` functionality will be restored in openfe v1.14.0."""
+        click.secho(msg, err=True, fg="red")  # fmt: skip
+        sys.exit(1)
+
     # find and filter result jsons
     result_fns = _collect_result_jsons(results)
 
@@ -451,8 +458,8 @@ def gather_septop(
 
     # compute report
     report_func = {
-        "dg": _generate_dg_mle,
-        "ddg": _generate_ddg,
+        # "dg": _generate_dg_mle,
+        # "ddg": _generate_ddg,
         "raw": _generate_raw,
     }[report.lower()]
     df = report_func(legs, allow_partial)
