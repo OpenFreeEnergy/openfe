@@ -135,6 +135,17 @@ def _is_conjugated_carbonyl_bond(bond: Chem.Bond) -> bool:
                 return True
     return False
 
+def _is_linear_centre_bond(bond: Chem.Bond) -> bool:
+    """
+    Whether either end of the bond is an sp (linear) centre. Rotation about
+    such a bond is not a torsional degree of freedom, and any quartet spanning
+    it contains a 180 degree angle, making the dihedral undefined.
+    """
+    return any(
+        atom.GetHybridization() == Chem.HybridizationType.SP
+        for atom in (bond.GetBeginAtom(), bond.GetEndAtom())
+    )
+
 
 def _has_heavy_substituents(bond: Chem.Bond) -> bool:
     """
@@ -245,7 +256,12 @@ def report_torsion_selection(
         begin_idx, end_idx = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         entry: dict = {"bond": (begin_idx, end_idx), "torsion": None}
 
-        if not _has_heavy_substituents(bond):
+        if _is_linear_centre_bond(bond):
+            entry.update(
+                restrained = False,
+                reason = "bond to an sp centre, rotation is not a torsional degree of freedom",
+            )
+        elif not _has_heavy_substituents(bond):
             entry.update(
                 restrained=False,
                 reason="terminal rotor, no heavy substituent on one side",
@@ -339,6 +355,73 @@ def select_restrained_torsions(
     )
     return [entry["torsion"] for entry in report if entry["restrained"]]
 
+#: Bond angles beyond this, in degrees, leave a dihedral numerically ill-defined.
+MAX_TORSION_BOND_ANGLE_DEG = 175.0
+
+
+def validate_torsion_angles(
+    rdmol: Chem.Mol,
+    torsion_atoms: list[tuple[int, int, int, int]],
+    conformer_id: int = 0,
+    max_bond_angle: float = MAX_TORSION_BOND_ANGLE_DEG,
+) -> None:
+    """
+    Check that no dihedral quartet spans a near-linear bond angle.
+
+    A dihedral i-j-k-l is the angle between the i-j-k and j-k-l planes. As
+    either bond angle approaches 180 degrees those planes become degenerate,
+    the dihedral is undefined, and the restraint force on the outer atom
+    diverges as 1/sin of the bond angle. The restraint exerts no force at
+    setup, where the dihedral sits at its target, so this is not caught by
+    minimisation; it surfaces as ``Particle coordinate is NaN`` a few steps
+    into dynamics instead. Rejecting it here fails at setup, where the cause
+    is legible.
+
+    All indices are indices into ``rdmol``.
+
+    Parameters
+    ----------
+    rdmol : Chem.Mol
+      The ligand, with the conformer defining the bound pose.
+    torsion_atoms : list[tuple[int, int, int, int]]
+      The dihedral quartets to check, as indices into ``rdmol``.
+    conformer_id : int
+      Which conformer of ``rdmol`` to measure the bond angles in.
+    max_bond_angle : float
+      The largest permitted bond angle, in degrees.
+
+    Raises
+    ------
+    ValueError
+      If any quartet spans a bond angle outside
+      ``(180 - max_bond_angle, max_bond_angle)`` degrees.
+    """
+    conformer = rdmol.GetConformer(conformer_id)
+
+    offenders = []
+    for quartet in torsion_atoms:
+        for triplet in (quartet[:3], quartet[1:]):
+            angle = rdMolTransforms.GetAngleDeg(conformer, *triplet)
+            if angle > max_bond_angle or angle < 180.0 - max_bond_angle:
+                offenders.append((quartet, triplet, angle))
+
+    if offenders:
+        details = "\n".join(
+            f"  torsion {'-'.join(str(idx) for idx in quartet)}: "
+            f"bond angle {'-'.join(str(idx) for idx in triplet)} is {angle:.1f} degrees"
+            for quartet, triplet, angle in offenders
+        )
+        errmsg = (
+            "One or more dihedral restraints span a near-linear bond angle, which "
+            "leaves the dihedral undefined and the restraint force numerically "
+            f"unstable:\n{details}\n"
+            "Rotation about a bond to an sp centre is not a torsional degree of "
+            "freedom. Exclude these bonds with 'excluded_bonds', or pass the "
+            "torsions you want with 'torsion_atoms'."
+        )
+        raise ValueError(errmsg)
+
+
 
 def get_dihedral_restraint_geometry(
     rdmol: Chem.Mol,
@@ -402,6 +485,11 @@ def get_dihedral_restraint_geometry(
             len(report),
             format_torsion_selection_report(rdmol, report),
         )
+    validate_torsion_angles(
+        rdmol=rdmol,
+        torsion_atoms=torsion_atoms,
+        conformer_id=conformer_id,
+    )
 
     if target_angles is None:
         conformer = rdmol.GetConformer(conformer_id)
