@@ -1,6 +1,9 @@
 name: "cache update: test data"
 on:
   workflow_dispatch:
+  schedule:
+    # 12:15 weekly on friday
+    - cron: "15 12 * * 5"
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
