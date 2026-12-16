@@ -171,13 +171,11 @@ class SepTopProtocolResult(gufe.ProtocolResult):
             return np.average(ddGs) * u
 
         individual_estimates = self.get_individual_estimates()
-        solv_ddG = _get_average(
-            self._add_standard_state_corr(
-                individual_estimates["solvent"],
-                individual_estimates["standard_state_correction_solvent_A"],
-                individual_estimates["standard_state_correction_solvent_B"],
-            )
-        )
+        # In the solvent leg both ligands are Boresch-restrained in every
+        # window, so each restraint contributes identically to both end states
+        # and the standard state corrections cancel within the leg. They are
+        # recorded for bookkeeping only; see solvent_boresch.py.
+        solv_ddG = _get_average(individual_estimates["solvent"])
         complex_ddG = _get_average(
             self._add_standard_state_corr(
                 individual_estimates["complex"],
