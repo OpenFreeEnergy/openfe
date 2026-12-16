@@ -56,7 +56,7 @@ jobs:
 
       - name: "check package build"
         run: |
-          dist=$(ls -t1 dist/openfe-*tar.gz | head -n1)
+          dist=$(ls -t1 dist/openfe_pypi-*tar.gz | head -n1)
           test -n "${dist}" || { echo "no distribution found"; exit 1; }
           twine check $dist
 
