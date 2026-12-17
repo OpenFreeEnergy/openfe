@@ -14,7 +14,7 @@ def retrieve_registry_data(zenodo_registry: list[dict], path: str) -> None:
         path to store the data - usually a pooch.os_cache instance.
 
     """
-    downloader = pooch.DOIDownloader(progressbar=True)
+    downloader = pooch.DOIDownloader(progressbar=True, timeout=180)
 
     def _infer_processor(fname: str):
         if fname.endswith("tar.gz"):
