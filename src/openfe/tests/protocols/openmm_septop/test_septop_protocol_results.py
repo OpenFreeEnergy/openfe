@@ -67,6 +67,7 @@ _MOCK_RESTRAINT_GEOMETRY = BoreschRestraintGeometry(
     phi_C0=0.0 * offunit.degree,
 ).model_dump()
 
+
 @pytest.fixture
 def patcher():
     base_path = "openfe.protocols.openmm_septop.base_units"
