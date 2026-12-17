@@ -69,7 +69,7 @@ from openfe.protocols.openmm_septop.equil_septop_settings import (
 )
 
 from ..openmm_utils import settings_validation, system_validation
-from ..restraint_utils.settings import BoreschRestraintSettings
+from ..restraint_utils.settings import BoreschRestraintSettings, DihedralRestraintSettings
 from .septop_protocol_results import SepTopProtocolResult
 from .septop_units import (
     SepTopComplexAnalysisUnit,
@@ -179,37 +179,114 @@ class SepTopProtocol(gufe.Protocol):
             alchemical_settings=AlchemicalSettings(),
             solvent_lambda_settings=LambdaSettings(
                 lambda_elec_A=[
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0,
-                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0,
                 ],
                 lambda_elec_B=[
-                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-                    1.0, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 0.8333, 0.6667, 0.5, 0.3333, 0.1667, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0,
                 ],
                 lambda_vdw_A=[
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.15, 0.23, 0.3, 0.4, 0.52, 0.64, 0.76, 0.88, 1.0,
+                    0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.173, 0.27, 0.386, 0.537, 0.691, 0.846, 1.0,
+                    1.0,
                 ],
                 lambda_vdw_B=[
-                    1.0, 0.85, 0.77, 0.7, 0.6, 0.48, 0.36, 0.24, 0.12,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    1.0,
+                    1.0, 0.827, 0.73, 0.614, 0.463, 0.309, 0.154,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0,
                 ],
-                lambda_restraints_A=[
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                # overwritten with [1.0] * n_replicas by SepTopSolventRunUnit,
+                # only the length matters here
+                lambda_restraints_A=[0.0] * 23,
+                lambda_restraints_B=[0.0] * 23,
+                lambda_dihedral_restraints_A=[
+                    0.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0,
                 ],
-                lambda_restraints_B=[
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                lambda_dihedral_restraints_B=[
+                    1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    0.0,
                 ],
             ),
-            complex_lambda_settings=LambdaSettings(),
+            complex_lambda_settings=LambdaSettings(
+                lambda_elec_A=[
+                    0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.25, 0.5, 0.75, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0,
+                ],
+                lambda_elec_B=[
+                    1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 0.75, 0.5, 0.25, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0,
+                ],
+                lambda_vdw_A=[
+                    0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.14285714285714285, 0.2857142857142857,
+                    0.42857142857142855, 0.5714285714285714,
+                    0.7142857142857142, 0.8571428571428571, 1.0,
+                    1.0,
+                ],
+                lambda_vdw_B=[
+                    1.0,
+                    1.0, 0.8571428571428572, 0.7142857142857143,
+                    0.5714285714285714, 0.4285714285714286, 0.2857142857142858,
+                    0.1428571428571429,
+                    0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0,
+                ],
+                lambda_restraints_A=[
+                    0.0,
+                    0.0, 0.05, 0.1, 0.3, 0.5, 0.75, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0,
+                ],
+                lambda_restraints_B=[
+                    1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 0.75, 0.5, 0.3, 0.1, 0.05, 0.0,
+                    0.0,
+                ],
+                lambda_dihedral_restraints_A=[
+                    0.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0,
+                ],
+                lambda_dihedral_restraints_B=[
+                    1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
+                    0.0,
+                ],
+            ),
             partial_charge_settings=OpenFFPartialChargeSettings(),
             solvent_solvation_settings=OpenMMSolvationSettings(),
             complex_solvation_settings=OpenMMSolvationSettings(
@@ -230,7 +307,7 @@ class SepTopProtocol(gufe.Protocol):
                 log_output="equil_simulation",
             ),
             solvent_simulation_settings=MultiStateSimulationSettings(
-                n_replicas=27,
+                n_replicas=23,
                 minimization_steps=5000,
                 equilibration_length=1.0 * offunit.nanosecond,
                 production_length=10.0 * offunit.nanosecond,
@@ -252,7 +329,7 @@ class SepTopProtocol(gufe.Protocol):
                 log_output="equil_simulation",
             ),
             complex_simulation_settings=MultiStateSimulationSettings(
-                n_replicas=19,
+                n_replicas=21,
                 equilibration_length=1.0 * offunit.nanosecond,
                 production_length=10.0 * offunit.nanosecond,
             ),
@@ -265,6 +342,8 @@ class SepTopProtocol(gufe.Protocol):
 
             complex_restraint_settings_A=BoreschRestraintSettings(),
             complex_restraint_settings_B=BoreschRestraintSettings(),
+            dihedral_restraint_settings_A=DihedralRestraintSettings(),
+            dihedral_restraint_settings_B=DihedralRestraintSettings(),
             analysis_settings=MultiStateAnalysisSettings(),
         )  # fmt: skip
 
@@ -412,6 +491,8 @@ class SepTopProtocol(gufe.Protocol):
         lambda_vdw_B = lambda_settings.lambda_vdw_B
         lambda_restraints_A = lambda_settings.lambda_restraints_A
         lambda_restraints_B = lambda_settings.lambda_restraints_B
+        lambda_dihedral_restraints_A = lambda_settings.lambda_dihedral_restraints_A
+        lambda_dihedral_restraints_B = lambda_settings.lambda_dihedral_restraints_B
         n_replicas = simulation_settings.n_replicas
 
         # Ensure that all lambda components have equal amount of windows
@@ -422,6 +503,8 @@ class SepTopProtocol(gufe.Protocol):
             lambda_elec_B,
             lambda_restraints_A,
             lambda_restraints_B,
+            lambda_dihedral_restraints_A,
+            lambda_dihedral_restraints_B,
         ]
         lengths = {len(lam) for lam in lambda_components}
         if len(lengths) != 1:

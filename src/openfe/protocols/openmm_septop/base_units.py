@@ -66,6 +66,16 @@ from openfe.protocols.openmm_md.plain_md_methods import PlainMDSimulationUnit
 from openfe.protocols.openmm_utils import omm_compute
 from openfe.protocols.openmm_utils.omm_settings import MultiStateAnalysisSettings, SettingsBaseModel
 from openfe.protocols.openmm_utils.serialization import deserialize
+from openfe.protocols.restraint_utils.geometry import (
+    DihedralRestraintGeometry,
+    format_torsion_selection_report,
+    get_dihedral_restraint_geometry,
+    report_torsion_selection,
+    select_restrained_torsions,
+    validate_against_boresch_geometry,
+)
+from openfe.protocols.restraint_utils.openmm.omm_restraints import DihedralRestraint
+from openfe.protocols.restraint_utils.settings import DihedralRestraintSettings
 from openfe.utils import log_system_probe, without_oechem_backend
 
 from ..openmm_utils import (
@@ -323,6 +333,89 @@ class BaseSepTopSetupUnit(gufe.ProtocolUnit, SepTopUnitMixin):
     """
     Base class for the setup of ligand SepTop RBFE free energy transformations.
     """
+
+    @staticmethod
+    def _get_dihedral_restraint(
+        rdmol: Chem.Mol,
+        ligand_idxs: list[int],
+        restraint_settings: DihedralRestraintSettings,
+        boresch_guest_atoms: list[int] | None = None,
+    ) -> tuple[DihedralRestraintGeometry, DihedralRestraint]:
+        """
+        Get a ligand conformational restraint Geometry and OpenMM restraint
+        force supplier.
+
+        The target angles are read from the ligand's input conformer rather
+        than from an equilibration trajectory, so that the complex and solvent
+        legs restrain the same dihedrals to the same angles without either leg
+        depending on the other. That identity is what makes the restraint's
+        free energy contribution cancel between the two legs.
+
+        Parameters
+        ----------
+        rdmol : Chem.Mol
+          An RDKit Molecule defining the ligand, with the conformer defining
+          its pose.
+        ligand_idxs : list[int]
+          The indices of the ligand's atoms in the full OpenMM System, ordered
+          to match ``rdmol``.
+        restraint_settings : DihedralRestraintSettings
+          The settings defining the restraint.
+        boresch_guest_atoms : Optional[list[int]]
+          The guest atoms of the Boresch restraint on the same ligand, if
+          there is one, so that an overlapping dihedral can be caught.
+
+        Returns
+        -------
+        tuple[DihedralRestraintGeometry, DihedralRestraint]
+          The restraint geometry and the restraint force supplier.
+        """
+
+        if restraint_settings.torsion_ids is not None:
+            selected_torsions = restraint_settings.torsion_ids
+        else:
+            report = report_torsion_selection(
+                rdmol=rdmol,
+                exclude_degenerate_rotors=restraint_settings.exclude_degenerate_rotors,
+                exclude_conjugated_carbonyls=restraint_settings.exclude_conjugated_carbonyls,
+            )
+            selected_torsions = [entry["torsion"] for entry in report if entry["restrained"]]
+            logger.info(
+                "Selected %d of %d candidate rotors for dihedral restraints:\n%s",
+                len(selected_torsions),
+                len(report),
+                format_torsion_selection_report(rdmol, report),
+            )
+
+        if boresch_guest_atoms is not None:
+            try:
+                guest_in_ligand = [ligand_idxs.index(idx) for idx in boresch_guest_atoms]
+            except ValueError:
+                errmsg = (
+                    f"Boresch guest atoms {boresch_guest_atoms} are not all in the "
+                    f"ligand atom indices {ligand_idxs}; the two restraints are "
+                    "indexed against different systems"
+                )
+                raise ValueError(errmsg) from None
+            validate_against_boresch_geometry(
+                rdmol=rdmol,
+                torsion_atoms=selected_torsions,
+                boresch_guest_atoms=guest_in_ligand,
+            )
+
+        if restraint_settings.target_angles is not None:
+            target_angles = [angle.to("radians").m for angle in restraint_settings.target_angles]
+        else:
+            target_angles = None
+
+        geom = get_dihedral_restraint_geometry(
+            rdmol=rdmol,
+            ligand_idxs=ligand_idxs,
+            torsion_atoms=selected_torsions,
+            target_angles=target_angles,
+        )
+
+        return geom, DihedralRestraint(restraint_settings)
 
     def _get_alchemical_system(
         self,
