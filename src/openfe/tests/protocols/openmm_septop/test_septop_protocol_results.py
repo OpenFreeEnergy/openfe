@@ -56,6 +56,16 @@ from openfe.tests.protocols.openmm_ahfe.test_ahfe_protocol import (
 
 from .utils import UNIT_TYPES, _get_units
 
+_MOCK_RESTRAINT_GEOMETRY = BoreschRestraintGeometry(
+    host_atoms=[0, 1, 2],
+    guest_atoms=[3, 4, 5],
+    r_aA0=0.5 * offunit.nanometer,
+    theta_A0=90.0 * offunit.degree,
+    theta_B0=90.0 * offunit.degree,
+    phi_A0=0.0 * offunit.degree,
+    phi_B0=0.0 * offunit.degree,
+    phi_C0=0.0 * offunit.degree,
+).model_dump()
 
 @pytest.fixture
 def patcher():
@@ -69,8 +79,8 @@ def patcher():
                 "topology": "topology.pdb",
                 "standard_state_correction_A": 0 * offunit.kilocalorie_per_mole,
                 "standard_state_correction_B": 0 * offunit.kilocalorie_per_mole,
-                "restraint_geometry_A": None,
-                "restraint_geometry_B": None,
+                "restraint_geometry_A": _MOCK_RESTRAINT_GEOMETRY,
+                "restraint_geometry_B": _MOCK_RESTRAINT_GEOMETRY,
                 "selection_indices": np.array(
                     [
                         0,
