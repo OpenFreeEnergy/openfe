@@ -1,5 +1,6 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 """Equilibrium Free Energy Protocols input settings.
 
 This module implements base settings necessary to run
@@ -372,6 +373,8 @@ class OpenMMEngineSettings(SettingsBaseModel):
     * In the future make precision and deterministic forces user defined too.
     """
 
+    model_config = ConfigDict(revalidate_instances="subclass-instances")
+
     compute_platform: Optional[str] = "cuda"
     """
     OpenMM compute platform to perform MD integration with. If ``None``, will
@@ -400,6 +403,31 @@ class OpenMMEngineSettings(SettingsBaseModel):
             errmsg = f"Only the following OpenMM compute backends are supported: {supported}"
             raise ValueError(errmsg)
         return v
+
+
+class RBFEEngineSettings(OpenMMEngineSettings):
+    """Optional cuPO engine controls for relative hybrid topology RBFE only."""
+
+    nonbonded_backend: Literal["stock", "cupo"] = "stock"
+    """Internal RBFE prototype. Standard OpenMM remains the default."""
+
+    cupo_method: Literal["PME", "Prolate"] = "Prolate"
+    """cuPO electrostatics implementation; separate from the source PME definition."""
+
+    cupo_force_quantization_step: Optional[float] = None
+    """Legacy optional force increment in kJ/mol/nm, if supported by the cuPO build.
+    None retains the plugin default. Builds without the setter reject an explicit
+    value. Larger increments trade resolution for range, not a universal force fix.
+    """
+
+    @field_validator("cupo_force_quantization_step")
+    @classmethod
+    def _positive_cupo_increment(cls, value):
+        import math
+
+        if value is not None and (not math.isfinite(value) or value <= 0):
+            raise ValueError("cuPO force quantization step must be finite and positive")
+        return value
 
 
 class IntegratorSettings(SettingsBaseModel):

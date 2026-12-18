@@ -1,5 +1,6 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 """
 ProtocolUnits for Hybrid Topology methods using OpenMM and OpenMMTools in a
 Perses-like manner.
@@ -854,6 +855,27 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             alchemical_settings=settings["alchemical_settings"],
         )
 
+        from openfe.protocols.openmm_utils.cupo_backend import (
+            convert_system,
+            validate_cupo_configuration,
+        )
+
+        stock_system_outfile = None
+        if settings["engine_settings"].nonbonded_backend == "cupo":
+            validate_cupo_configuration(
+                alchemical_settings=settings["alchemical_settings"],
+                sampler_method=settings["simulation_settings"].sampler_method,
+            )
+            stock_system_outfile = self.shared_basepath / "stock_hybrid_system.xml.bz2"
+            serialize(hybrid_system, stock_system_outfile)
+        hybrid_system = convert_system(
+            hybrid_system,
+            backend=settings["engine_settings"].nonbonded_backend,
+            positions=hybrid_factory.hybrid_positions,
+            method=settings["engine_settings"].cupo_method,
+            force_quantization_step=settings["engine_settings"].cupo_force_quantization_step,
+        )
+
         # Subselect system based on user inputs & write initial PDB
         selection_indices = self._subsample_topology(
             hybrid_topology=hybrid_factory.hybrid_topology,
@@ -880,6 +902,9 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             "selection_indices": selection_indices,
             "alchemical_resnames": alchem_resnames,
         }
+
+        if stock_system_outfile is not None:
+            unit_results_dict["stock_system"] = stock_system_outfile
 
         if dry:
             unit_results_dict |= {
@@ -994,7 +1019,14 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
             simulation_settings, integrator_settings
         )
 
-        integrator = openmmtools.mcmc.LangevinDynamicsMove(
+        from openfe.protocols.openmm_utils.cupo_backend import is_cupo_system
+
+        move_class = openmmtools.mcmc.LangevinDynamicsMove
+        if is_cupo_system(system):
+            from ._rfe_utils.cupo import CuPOLangevinDynamicsMove
+
+            move_class = CuPOLangevinDynamicsMove
+        integrator = move_class(
             timestep=to_openmm(integrator_settings.timestep),
             collision_rate=to_openmm(integrator_settings.langevin_collision_rate),
             n_steps=steps_per_iteration,
@@ -1095,6 +1127,7 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
         platform: openmm.Platform,
         restart: bool,
         dry: bool,
+        stock_system: openmm.System | None = None,
     ) -> multistate.MultiStateSampler:
         """
         Get the MultiStateSampler.
@@ -1144,6 +1177,20 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
         except KeyError:
             errmsg = f"Unknown sampler {sampler_method}"
             raise AttributeError(errmsg)
+
+        from openfe.protocols.openmm_utils.cupo_backend import (
+            is_cupo_system,
+            validate_cupo_configuration,
+        )
+
+        if is_cupo_system(system):
+            validate_cupo_configuration(
+                alchemical_settings=alchem_settings,
+                sampler_method=sampler_method,
+            )
+            from ._rfe_utils.cupo import CuPOHybridRepexSampler
+
+            sampler_class = CuPOHybridRepexSampler
 
         # Get the real time analysis values to use
         rta_its, rta_min_its = settings_validation.convert_real_time_analysis_iterations(
@@ -1221,10 +1268,19 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
                 errmsg = "Sampler in checkpoint does not match Protocol settings, cannot resume."
                 raise ValueError(errmsg)
 
+            if is_cupo_system(system) and sampler.iteration == 0:
+                if stock_system is None:
+                    raise ValueError(
+                        "Iteration-zero cuPO protocol restart requires the original OpenMM system"
+                    )
+                sampler._rebuild_standard_minimization_states(stock_system, lambdas)
+
         else:
             sampler = sampler_class(**sampler_kwargs)
 
+            minimization_options = {"stock_system": stock_system} if is_cupo_system(system) else {}
             sampler.setup(
+                **minimization_options,
                 n_replicas=simulation_settings.n_replicas,
                 reporter=reporter,
                 lambda_protocol=lambdas,
@@ -1338,6 +1394,7 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
         self,
         *,
         system: openmm.System,
+        stock_system: openmm.System | None = None,
         positions: openmm.unit.Quantity,
         selection_indices: npt.NDArray,
         dry: bool = False,
@@ -1426,6 +1483,7 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
             # Get the sampler
             sampler = self._get_sampler(
                 system=system,
+                stock_system=stock_system,
                 positions=positions,
                 lambdas=lambdas,
                 integrator=integrator,
@@ -1502,8 +1560,14 @@ class HybridTopologyMultiStateSimulationUnit(gufe.ProtocolUnit, HybridTopologyUn
         positions = to_openmm(np.load(setup_results.outputs["positions"]) * offunit.nm)
         selection_indices = setup_results.outputs["selection_indices"]
 
+        stock_system = (
+            deserialize(setup_results.outputs["stock_system"])
+            if "stock_system" in setup_results.outputs
+            else None
+        )
         # Run the unit
         outputs = self.run(
+            stock_system=stock_system,
             system=system,
             positions=positions,
             selection_indices=selection_indices,
@@ -1739,6 +1803,10 @@ class HybridTopologyMultiStateAnalysisUnit(gufe.ProtocolUnit, HybridTopologyUnit
 
         # Ensure that we the environment hasn't changed
         self._verify_execution_environment(setup_results.outputs)
+
+        # Analysis can resume without rerunning setup or simulation imports.
+        if "stock_system" in setup_results.outputs:
+            import nv_openmm_plugin  # Register plugin XML types before reporter reads.
 
         pdb_file = setup_results.outputs["pdb_structure"]
         selection_indices = setup_results.outputs["selection_indices"]

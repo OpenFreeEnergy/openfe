@@ -1,0 +1,27 @@
+OpenFE cuPO integration notices
+==============================
+
+OpenFE is distributed under the MIT license in LICENSE.
+Copyright (c) 2022 OpenFreeEnergy
+Existing OpenFE license notices and upstream attribution are retained.
+
+NVIDIA-authored additions and modifications for the cuPO integration:
+Copyright (c) 2026 NVIDIA CORPORATION
+These additions and modifications are contributed under the MIT license.
+This notice applies only to NVIDIA's contributions, not to pre-existing code
+or material attributed to other copyright holders.
+
+The contribution includes the cuPO backend and geometry helpers, move/sampler
+adapter, changes to the RBFE setup/minimization/serialization/settings modules,
+prepared-input example, tests, usage/results documentation, news fragment and
+license-file packaging metadata.
+
+The minimization override in
+src/openfe/protocols/openmm_rfe/_rfe_utils/cupo.py adapts the OpenMMTools FIRE
+workflow. Its copyright and MIT license appear in THIRD_PARTY_NOTICES.md.
+The existing Perses-derived sampler retains its acknowledgement and license
+link in _rfe_utils/multistate.py.
+
+cuPO converter source, kernels, plugin implementation and compiled libraries
+are external dependencies and are not included. The MIT license for this
+integration does not grant rights to those external components.

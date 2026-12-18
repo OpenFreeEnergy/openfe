@@ -1,5 +1,6 @@
 # This code is part of OpenFE and is licensed under the MIT license.
 # For details, see https://github.com/OpenFreeEnergy/openfe
+# Modifications Copyright (c) 2026 NVIDIA CORPORATION
 """
 Hybrid Topology Protocols using OpenMM and OpenMMTools in a Perses-like manner.
 
@@ -49,8 +50,8 @@ from .equil_rfe_settings import (
     MultiStateOutputSettings,
     MultiStateSimulationSettings,
     OpenFFPartialChargeSettings,
-    OpenMMEngineSettings,
     OpenMMSolvationSettings,
+    RBFEEngineSettings,
     RelativeHybridTopologyProtocolSettings,
 )
 from .hybridtop_protocol_results import RelativeHybridTopologyProtocolResult
@@ -132,7 +133,7 @@ class RelativeHybridTopologyProtocol(gufe.Protocol):
                 equilibration_length=1.0 * offunit.nanosecond,
                 production_length=5.0 * offunit.nanosecond,
             ),
-            engine_settings=OpenMMEngineSettings(),
+            engine_settings=RBFEEngineSettings(),
             integrator_settings=IntegratorSettings(),
             output_settings=MultiStateOutputSettings(),
         )
