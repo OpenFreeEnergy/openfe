@@ -50,7 +50,7 @@ jobs:
       - name: "Setup Micromamba"
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39  # v3.2.1
         with:
-          environment-file: environment.yml
+          environment-file: environment.yaml
           environment-name: openfe
           condarc: |
             channels:
