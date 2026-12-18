@@ -621,7 +621,12 @@ class TestSystemCreation:
         ffsets, intsets, thermosets = get_settings
         generator = system_creation.get_system_generator(ffsets, thermosets, intsets, None, False)
         assert generator.barostat is None
-        assert generator.template_generator._cache is None
+        # openmmforcefields 0.16 renames _cache to _cache_path
+        # TODO: remove backwards support once OpeNMM 8.6+ is enforced
+        if hasattr(generator.template_generator, "_cache_path"):
+            assert generator.template_generator._cache_path is None
+        else:
+            assert generator.template_generator._cache is None
         assert not generator.postprocess_system
 
         forcefield_kwargs = {
@@ -661,7 +666,12 @@ class TestSystemCreation:
         assert generator.barostat.getFrequency() == 200
 
         # Check cache file
-        assert generator.template_generator._cache == "db.json"
+        # openmmforcefields 0.16 renames _cache to _cache_path
+        # TODO: remove backwards support once OpeNMM 8.6+ is enforced
+        if hasattr(generator.template_generator, "_cache_path"):
+            assert generator.template_generator._cache_path == "db.json"
+        else:
+            assert generator.template_generator._cache == "db.json"
 
     def test_system_generator_membrane(self, get_settings):
         ffsets, intsets, thermosets = get_settings
