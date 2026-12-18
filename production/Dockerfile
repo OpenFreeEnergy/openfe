@@ -17,7 +17,7 @@ USER $MAMBA_USER
 # https://docs.python.org/3/using/cmdline.html#cmdoption-u
 ENV PYTHONUNBUFFERED=1
 
-COPY --chown=$MAMBA_USER:$MAMBA_USER production/environment.yml /tmp/env.yaml
+COPY --chown=$MAMBA_USER:$MAMBA_USER production/environment.yaml /tmp/env.yaml
 RUN micromamba install -y -n base git "openfe==$VERSION" -f /tmp/env.yaml && \
     micromamba clean --all --yes
 
