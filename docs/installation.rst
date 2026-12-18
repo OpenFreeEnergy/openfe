@@ -426,7 +426,7 @@ First, clone the **openfe** repository, and switch into its root directory::
 Next create a ``conda`` environment containing the requirements from the
 specification in that directory::
 
-  $ micromamba create -f environment.yml
+  $ micromamba create -f environment.yaml
 
 Then activate the openfe environment with::
 
