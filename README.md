@@ -36,8 +36,8 @@ The development version of `openfe` can be installed directly from the `main` br
 First install the package dependencies using `mamba`:
 
 ```bash
-mamba env create -f environment.yml
-mamba activate openfe_env
+mamba env create -f environment.yaml
+mamba activate openfe
 ```
 
 The openfe library can then be installed via:

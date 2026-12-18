@@ -16,7 +16,7 @@ For example, the script below runs the Transformation JSON file given as its arg
    #SBATCH --time=24:00:00
 
    # activate an appropriate conda environment, or run any "module load" commands required
-   conda activate openfe_env
+   conda activate openfe
 
    name=$(basename "$1" .json)
    openfe quickrun "$1" -d "workdir/${name}" -o "results/${name}.json" --resume

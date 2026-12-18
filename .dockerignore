@@ -2,4 +2,4 @@
 *
 
 # Only allow
-!production/environment.yml
+!production/environment.yaml
