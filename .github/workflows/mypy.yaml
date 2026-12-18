@@ -34,7 +34,7 @@ jobs:
           cache-downloads-key: downloads-${{ steps.date.outputs.date }}
           create-args: >-
             python=3.13
-            mypy~=2.4.0
+            mypy~=2.5.0
 
           init-shell: bash
 
