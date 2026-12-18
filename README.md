@@ -37,7 +37,7 @@ First install the package dependencies using `mamba`:
 
 ```bash
 mamba env create -f environment.yml
-mamba activate openfe_env
+mamba activate openfe
 ```
 
 The openfe library can then be installed via:

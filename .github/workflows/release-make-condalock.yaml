@@ -35,7 +35,7 @@ jobs:
     - name: Create environment file to lock
       run: |
         cat > environment-to-lock.yaml << 'EOF'
-        name: openfe_env
+        name: openfe
         channels:
           - conda-forge
         platforms:

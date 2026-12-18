@@ -430,7 +430,7 @@ specification in that directory::
 
 Then activate the openfe environment with::
 
-  $ micromamba activate openfe_env
+  $ micromamba activate openfe
 
 Finally, create the editable installation::
 

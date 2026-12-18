@@ -1,4 +1,4 @@
-name: openfe_env
+name: openfe
 channels:
   - conda-forge
 dependencies:

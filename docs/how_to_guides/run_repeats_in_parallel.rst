@@ -38,7 +38,7 @@ It takes the Transformation JSON file and the repeat number as arguments:
    #SBATCH --time=24:00:00
 
    # activate an appropriate conda environment, or run any "module load" commands required
-   conda activate openfe_env
+   conda activate openfe
 
    name=$(basename "$1" .json)
    repeat=$2

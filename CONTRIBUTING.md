@@ -18,7 +18,7 @@ For example, you may want to add some feature to [**gufe**](https://github.com/O
 To build dev versions of both packages locally, follow the above instructions for installing **openfe** for development, then (using **gufe** as an example):
 
 ``` bash
-mamba activate openfe_env  # if not already activated
+mamba activate openfe  # if not already activated
 git clone git@github.com:OpenFreeEnergy/gufe.git
 cd gufe/
 pip install -e . --no-deps
