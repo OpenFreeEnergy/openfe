@@ -2780,3 +2780,77 @@ def test_single_to_triple_bond_mapping_validation(vac_settings, mapping_name, er
         stateB=gufe.ChemicalSystem({"ligand": mapping_no_bond.componentB}),
         mapping=mapping_no_bond,
     )
+
+
+def test_warn_protein_component_crystal_waters_stripped(tmp_path, caplog):
+    # Build a minimal ProteinComponent containing 1 ALA residue + 1 crystallographic HOH residue
+    omm_top = app.Topology()
+    ch_p = omm_top.addChain("A")
+    res_ala = omm_top.addResidue("ALA", ch_p)
+    omm_top.addAtom("CA", app.element.carbon, res_ala)
+    res_xtal = omm_top.addResidue("HOH", ch_p)
+    ow = omm_top.addAtom("O", app.element.oxygen, res_xtal)
+    hw1 = omm_top.addAtom("H1", app.element.hydrogen, res_xtal)
+    hw2 = omm_top.addAtom("H2", app.element.hydrogen, res_xtal)
+    omm_top.addBond(ow, hw1)
+    omm_top.addBond(ow, hw2)
+
+    pdb_path = tmp_path / "prot_with_xtal_water.pdb"
+    coords_nm = [
+        Vec3(0.1, 0.1, 0.1),
+        Vec3(0.4, 0.4, 0.4),
+        Vec3(0.496, 0.4, 0.4),
+        Vec3(0.376, 0.493, 0.4),
+    ] * omm_unit.nanometer
+    with open(pdb_path, "w") as fh:
+        app.PDBFile.writeFile(omm_top, coords_nm, fh)
+    prot_comp = openfe.ProteinComponent.from_pdb_file(str(pdb_path))
+
+    # Hybrid MDTraj topology: protein chain (ALA + crystallographic HOH) + bulk solvent chain (HOH)
+    md_top = mdt.Topology.from_openmm(omm_top)
+    ch_solv = md_top.add_chain()
+    res_bulk = md_top.add_residue("HOH", ch_solv)
+    md_top.add_atom("O", mdt.element.oxygen, res_bulk)
+    md_top.add_atom("H1", mdt.element.hydrogen, res_bulk)
+    md_top.add_atom("H2", mdt.element.hydrogen, res_bulk)
+
+    hyb_pos = (np.zeros((7, 3), dtype=float)) * omm_unit.nanometer
+    atom_classes = {
+        "unique_old_atoms": set(),
+        "core_atoms": set(),
+        "unique_new_atoms": set(),
+    }
+
+    unit_obj = object.__new__(HybridTopologySetupUnit)
+    unit_obj.shared_basepath = tmp_path
+    unit_obj._logger = logging.getLogger("test_hybridtop_xtal_water")
+
+    # 1. Default 'not water' keeps protein ALA but strips ProteinComponent HOH -> warns
+    with pytest.warns(UserWarning, match="excludes 3 water atoms present in ProteinComponent"):
+        sel = unit_obj._subsample_topology(
+            hybrid_topology=md_top,
+            hybrid_positions=hyb_pos,
+            output_selection="not water",
+            output_filename="subsampled.pdb",
+            atom_classes=atom_classes,
+            protein_component=prot_comp,
+        )
+    assert list(sel) == [0]
+    assert "excludes 3 water atoms present in ProteinComponent" in caplog.text
+
+    # 2. Explicit retention of chain 0 waters ('not water or chainid 0') -> no warning
+    import warnings as _warnings
+
+    with _warnings.catch_warnings(record=True) as rec:
+        _warnings.simplefilter("always")
+        sel_keep = unit_obj._subsample_topology(
+            hybrid_topology=md_top,
+            hybrid_positions=hyb_pos,
+            output_selection="not water or chainid 0",
+            output_filename="subsampled_keep.pdb",
+            atom_classes=atom_classes,
+            protein_component=prot_comp,
+        )
+    assert list(sel_keep) == [0, 1, 2, 3]
+    assert not any("ProteinComponent" in str(w.message) for w in rec)
+
