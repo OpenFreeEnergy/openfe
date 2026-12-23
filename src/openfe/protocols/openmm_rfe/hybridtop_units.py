@@ -14,6 +14,7 @@ import logging
 import os
 import pathlib
 import subprocess
+import warnings
 from collections.abc import Iterable
 from itertools import chain
 from typing import Any
@@ -709,6 +710,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         output_selection: str,
         output_filename: str,
         atom_classes: dict[str, set[int]],
+        protein_component: ProteinComponent | None = None,
     ) -> npt.NDArray:
         """
         Subsample the hybrid topology based on user-selected output selection
@@ -727,6 +729,10 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         atom_classes : dict[str, set[int]]
           A dictionary defining what atoms belong to the different
           components of the hybrid system.
+        protein_component : ProteinComponent | None, optional
+          The ``ProteinComponent`` in the system, if present, used to warn
+          when crystallographic waters inside the protein component are
+          excluded by ``output_selection``.
 
         Returns
         -------
@@ -739,6 +745,34 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
         * Use the mdtraj_from_openmm utility.
         """
         selection_indices = hybrid_topology.select(output_selection)
+
+        if protein_component is not None:
+            n_prot_res = protein_component.to_openmm_topology().getNumResidues()
+            selected_set = set(int(i) for i in selection_indices)
+            prot_nonwater_selected = any(
+                atom.index in selected_set
+                for atom in hybrid_topology.atoms
+                if atom.residue.index < n_prot_res and not atom.residue.is_water
+            )
+            if prot_nonwater_selected:
+                stripped_prot_waters = [
+                    atom.index
+                    for atom in hybrid_topology.atoms
+                    if atom.residue.index < n_prot_res
+                    and atom.residue.is_water
+                    and atom.index not in selected_set
+                ]
+                if stripped_prot_waters:
+                    wmsg = (
+                        f"output_indices={output_selection!r} excludes "
+                        f"{len(stripped_prot_waters)} water atoms present in "
+                        f"ProteinComponent from the saved output structure and "
+                        f"trajectory. Adjust output_settings.output_indices "
+                        f"(e.g., 'not water or chainid 0') to retain "
+                        f"crystallographic waters in output files."
+                    )
+                    warnings.warn(wmsg, UserWarning)
+                    self.logger.warning(wmsg)
 
         # Write out a PDB containing the subsampled hybrid state
         # We use bfactors as a hack to label different states
@@ -861,6 +895,7 @@ class HybridTopologySetupUnit(gufe.ProtocolUnit, HybridTopologyUnitMixin):
             output_selection=settings["output_settings"].output_indices,
             output_filename=settings["output_settings"].output_structure,
             atom_classes=hybrid_factory._atom_classes,
+            protein_component=protein_comp,
         )
 
         # Serialize things
