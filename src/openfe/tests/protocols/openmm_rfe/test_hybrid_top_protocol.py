@@ -2853,4 +2853,3 @@ def test_warn_protein_component_crystal_waters_stripped(tmp_path, caplog):
         )
     assert list(sel_keep) == [0, 1, 2, 3]
     assert not any("ProteinComponent" in str(w.message) for w in rec)
-
